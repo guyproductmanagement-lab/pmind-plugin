@@ -27,7 +27,7 @@ if [ -n "$commits" ]; then
   if [ -n "$files" ]; then
     while IFS= read -r f; do
       [ -s "$f" ] || fail "pmind.leakTerms names $f, which is missing or empty"
-      hits="$(grep -v -E '^\s*(#|$)' "$f" | grep -i -w -F -f - <<<"$added" || true)"
+      hits="$(grep -i -w -F -f <(grep -v -E '^\s*(#|$)' "$f") <<<"$added" || true)"
       [ -z "$hits" ] || { printf '%s\n' "$hits" | head -5 >&2; fail "leak terms from $f in what would go out; nothing pushed"; }
     done <<<"$files"
   else
