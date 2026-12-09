@@ -32,4 +32,4 @@ for f in brain/*; do git mv "$f" .; done
 rmdir brain 2>/dev/null || true
 git commit -q -m "Deploy the brain: brain/ becomes the root"
 echo "deploy: done. Your brain is $root"
-echo "Next: open Claude Code here (claude), paste a call and say \"ingest this\". /start sets it up for you."
+echo "Next: open Claude Code here (claude). /start sets it up for you."
