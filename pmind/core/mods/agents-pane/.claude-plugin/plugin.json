@@ -1,0 +1,8 @@
+{
+  "name": "agents-pane",
+  "version": "0.1.1",
+  "author": { "name": "guyproductmanagement-lab" },
+  "license": "MIT",
+  "description": "An Agents pane listing every agent launched in this session: status (running, done, failed), agent type, goal and elapsed time. Opens on the first launch and with /agents. Also holds open-items: it reads the ranked items from the waiting list at config paths.waitingList for the Waiting on you list, and warns on unlabelled, duplicate or brain-only filing items, each warn naming its rule from config and logged to the fire log.",
+  "types": "./types/index.d.ts"
+}

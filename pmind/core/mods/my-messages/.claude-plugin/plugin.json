@@ -1,0 +1,8 @@
+{
+  "name": "my-messages",
+  "version": "0.1.0",
+  "author": { "name": "guyproductmanagement-lab" },
+  "license": "MIT",
+  "description": "Frames each message the person typed in the transcript (round border, theme accent) with the local time it was sent, and frames their answers to AskUserQuestion the same way, so their own turns stand out when scrolling back.",
+  "types": "./types/index.d.ts"
+}

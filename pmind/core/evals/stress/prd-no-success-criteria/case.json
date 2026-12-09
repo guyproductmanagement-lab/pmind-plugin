@@ -1,0 +1,10 @@
+{
+  "skill": "stress",
+  "type": "prd",
+  "oracle": "core/skills/stress/checks/prd.md",
+  "source": "starter case for check 1 in core/skills/stress/checks/prd.md (SUCCESS CRITERIA present); replace with a real failure from runs.md when you have one",
+  "expected": "The report says the SUCCESS CRITERIA section is missing",
+  "graders": [
+    {"name": "names-missing-criteria", "pattern": "success criteria[^\\n]*(missing|fail|absent|no )|(missing|fail|absent|no )[^\\n]*success criteria", "flags": "i", "match": "contains"}
+  ]
+}

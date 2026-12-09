@@ -1,0 +1,8 @@
+{
+  "name": "command-fixes",
+  "version": "0.1.1",
+  "description": "Rewrites known-bad Bash commands (zsh = and glob traps, BSD sed -i, missing python/tailscale on macOS, clip.exe on Windows Git Bash, bare open of a page on the Mac to the browser config names) before they run, writes out one-off shell variables and unrolls simple for loops so the allow list can match each command (not in auto mode), hands the fixed command back instead of rewriting when the mode is auto or unknown, warns when one command commits or pushes twice across a cd with no -C, and adds a [scratch-rm] note naming its rule when every rm target is in a session scratchpad (Mac or Windows) or a temp file. Each fix and note logs one fire.",
+  "author": { "name": "guyproductmanagement-lab" },
+  "license": "MIT",
+  "keywords": ["pm-brain", "bash", "shell", "mod"]
+}

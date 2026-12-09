@@ -1,0 +1,9 @@
+{
+  "name": "reply-check",
+  "version": "0.1.1",
+  "description": "The Stop check on each main-thread reply and the checks on each question dialog. Pattern checks come from the brain's checks.json rows (the check library); turn checks read the reply against the prompt and this turn's tool calls. A block-tier hit (em dash, spaced hyphen, a word ruled out with blocks, a bare ticket id or its what's-open twin, a yes asked on outbound text with no receipt, and draft text with no ship.py receipt for its current sha) blocks the stop once so the corrected reply goes out the same turn; every other hit warns on the next prompt. Questions warn after the answer; the recommendation log is owed the same turn. Every hit logs one fire with its rule.",
+  "author": { "name": "guyproductmanagement-lab" },
+  "license": "MIT",
+  "keywords": ["pm-brain", "replies", "questions", "check", "mod"],
+  "types": "./types/index.d.ts"
+}

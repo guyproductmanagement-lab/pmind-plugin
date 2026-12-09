@@ -1,0 +1,16 @@
+{
+  "name": "gate",
+  "version": "0.1.1",
+  "description": "One PreToolUse door for the PM Brain, every value from brain.config.json. The lock table from config locks (sends ask or deny, the read-only code repos, deletes and history rewrites, PDFs, strategy files, mods, personal data); stale reads of the read-only repos and the private self/ folder denied; a browser open with no open word warns; git denies in shared and code trees (stash, reset, checkout --, restore, commit -a, add -A, add ., a commit with no paths) and a fix agent on code without a worktree; machine denies from config machines (agent types, commands, skills); denied agent types. build-gate warns on builds after good enough. brain-guard warns before the write on source/, notes, the done log, INDEX.md and the memory index, schemas and archives; PII and test-account data hand-offs stay denied. decide.ts is the one permission decider and logs each dialog that reaches the owner. No message after a Write. The send door: the ticket guard (field asks for dates, owners, status, priority, cycle and estimate; read live before a full-text replace; one yes a session; the create, title, owner-lines, retitle, re-add and target-date checks; the no-ticket and deck-sync notes), the PRD checks with sections from config templates.prd, ticket text warns, writes under writeGates.deny denied and under writeGates.ask asked once a session, a send, ticket write, publish or clipboard copy of draft text with no ship.py receipt denied, the send rows of checks.json (placeholder, em dash, banlist, ticket-bullet, slack-format, the Artifact publish meta scan); each lock fires under its row id.",
+  "author": {
+    "name": "guyproductmanagement-lab"
+  },
+  "license": "MIT",
+  "keywords": [
+    "pm-brain",
+    "gate",
+    "guard",
+    "permissions"
+  ],
+  "types": "./types/index.d.ts"
+}

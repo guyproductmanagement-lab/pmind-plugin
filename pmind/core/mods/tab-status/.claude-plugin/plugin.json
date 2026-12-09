@@ -1,0 +1,7 @@
+{
+ "name": "tab-status",
+ "version": "0.1.0",
+ "author": { "name": "guyproductmanagement-lab" },
+ "license": "MIT",
+ "description": "Works only in the cmux (Mac) or wmux (Windows) terminal; elsewhere it does nothing. Colours each terminal tab by Claude's state: green RUNNING (set when the owner sends a prompt), red NEEDS YOUR OK (permission prompt), orange INPUT REQUIRED (last reply asks something), black with no label when done. A PostToolUse hook turns a red tab back to RUNNING once the approved tool runs; it exits at once unless the tab is red."
+}

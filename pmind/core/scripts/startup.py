@@ -1,0 +1,515 @@
+#!/usr/bin/env python3
+"""The startup load: what Claude reads when Claude Code opens in the brain folder.
+
+  python3 core/scripts/startup.py                 print the startup context (the SessionStart hook runs this)
+  python3 core/scripts/startup.py --root DIR      a brain other than the one that holds this script
+  python3 core/scripts/startup.py --offline       no git fetch: no pull from origin, no version check
+
+PM_BRAIN_STARTUP=off (in .claude/settings.local.json "env") turns the hook run off for one machine;
+a run with no hook input, as /load does, still loads.
+
+.claude/settings.json runs it as a SessionStart hook, so nobody types a command; /load runs it
+again on demand. Its stdout becomes Claude's context at the start of the session. It prints:
+
+- which files to read (AGENTS.md, COMPANY.md, PERSONAL.md, INDEX.md; PERSONAL.md alone with no company)
+- the pull from origin, only when a remote named origin exists and no tracked file has changes:
+  git fetch plus a fast-forward, never a stash, reset, force or plain git pull
+- one line when upstream, the public repo, has commits this brain lacks; it never merges them.
+  Upstream is fetched at most once a day (.git/pmind-upstream-checked), at the same time as
+  origin; the fetches get FETCH_S seconds in all, then one "offline or slow network" line
+- one line when a set-up clone has no upstream remote (a second computer cloned from the private copy), naming git remote add upstream
+- the config: core/scripts/make_config.py --check, and a rebuild when it is stale or missing
+- machine sync, only when PERSONAL.md § Machine sync names a sync repo
+- the recurring reads due today, from knowledge/org/recurring-reads.md and PERSONAL.md § Cadence settings
+- the ask to give the orientation
+
+It writes only inside the brain (the fast-forward, .git fetch records and the upstream stamp,
+brain.config.json), never
+commits or pushes, needs only the standard library, and exits 0 on any error with a FAILED line.
+On Windows use py -3.
+"""
+import argparse, datetime, functools, json, os, pathlib, re, subprocess, sys, time
+
+FETCH_S = 3      # all git fetches together: they run at once, and the start never waits longer
+UPSTREAM_STAMP = "pmind-upstream-checked"   # under .git: the day upstream was last fetched
+STEP_S = 5       # each other git call
+CONFIG_S = 20    # make_config.py --check, then the rebuild
+PERIODS = {"daily": 1, "weekly": 7, "monthly": 30}
+PLACEHOLDER = re.compile(r"<[^>]*>")
+DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+# ---------- small readers ----------
+
+def read(path):
+    try:
+        return pathlib.Path(path).read_text("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def section(text, heading):
+    """The body of '## <heading>', HTML comments left out."""
+    out, inside = [], False
+    for line in text.replace("\r\n", "\n").split("\n"):
+        if line.startswith("## "):
+            inside = line[3:].strip().lower() == heading.lower()
+            continue
+        if inside:
+            out.append(line)
+    return re.sub(r"<!--.*?-->", "", "\n".join(out), flags=re.S)
+
+
+def field(body, name):
+    """The value of '- <name>: value' in a section body, or ''."""
+    m = re.search(rf"^\s*-\s*{re.escape(name)}\s*:\s*(.*)$", body, re.M | re.I)
+    return m.group(1).strip() if m else ""
+
+
+def unset(value):
+    v = value.strip().strip("`").strip()
+    # "none (a note)" is still none: a value that starts with the word none is off.
+    return not v or bool(re.match(r"none\b", v, re.I)) or bool(PLACEHOLDER.fullmatch(v))
+
+
+def no_company(brain):
+    return field(section(read(brain / "company" / "COMPANY.md"), "Company"), "Name").lower() == "none"
+
+
+# ---------- git ----------
+
+def git(brain, *args, timeout=STEP_S):
+    """(exit code, stdout, stderr); (None, '', reason) when git did not run or timed out."""
+    try:
+        r = subprocess.run(["git", "--no-optional-locks", "-C", str(brain), *args], capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=timeout,
+                           stdin=subprocess.DEVNULL, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+        return r.returncode, r.stdout, r.stderr
+    except FileNotFoundError:
+        return None, "", "git not found"
+    except subprocess.TimeoutExpired:
+        return None, "", "timed out"
+
+
+class Fetches:
+    """git fetch of origin and upstream, started at once, each in its own process, so the start
+    waits for the slower one only, and never more than FETCH_S in all. Upstream is fetched at most
+    once a day (a stamp under .git); the version check reads the refs the last fetch left."""
+
+    def __init__(self, brain, offline):
+        self.brain, self.procs, self.done = brain, {}, {}
+        self.deadline = time.monotonic() + FETCH_S
+        if offline:
+            return
+        names = [n for n in ("origin", "upstream") if has_remote(brain, n)]
+        self.stamp = None
+        if "upstream" in names:
+            code, out, _ = git(brain, "rev-parse", "--git-path", UPSTREAM_STAMP)
+            if code == 0 and out.strip():
+                self.stamp = pathlib.Path(out.strip())
+                if not self.stamp.is_absolute():
+                    self.stamp = brain / self.stamp
+                if read(self.stamp).strip() == datetime.date.today().isoformat():
+                    names.remove("upstream")
+                    self.done["upstream"] = (0, "checked today")
+        for n in names:
+            try:
+                self.procs[n] = subprocess.Popen(
+                    ["git", "--no-optional-locks", "-C", str(brain), "fetch", "-q", n],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                    text=True, encoding="utf-8", errors="replace", env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+            except OSError as e:
+                self.done[n] = (None, str(e))
+
+    def result(self, name):
+        """(exit code, stderr); (None, "timed out") past the shared deadline."""
+        if name in self.done:
+            return self.done[name]
+        p = self.procs.get(name)
+        if p is None:
+            return (None, "not fetched")
+        try:
+            _, err = p.communicate(timeout=max(0.0, self.deadline - time.monotonic()))
+            self.done[name] = (p.returncode, err or "")
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.communicate()
+            self.done[name] = (None, "timed out")
+        if name == "upstream" and self.done[name][0] == 0 and self.stamp is not None:
+            try:
+                self.stamp.write_text(datetime.date.today().isoformat() + "\n", encoding="utf-8")
+            except OSError:
+                pass
+        return self.done[name]
+
+
+def first(s):
+    return (s.strip().split("\n")[0].strip() if s and s.strip() else "")[:160]
+
+
+@functools.lru_cache(maxsize=None)
+def has_remote(brain, name):
+    code, out, _ = git(brain, "remote", "get-url", name)
+    return code == 0 and out.strip() != ""
+
+
+def pull_origin(brain, offline, fetches=None):
+    """One line, or None when there is no origin or the brain is current. Fast-forward only."""
+    if not has_remote(brain, "origin"):
+        return None  # one machine, no copy on GitHub: say nothing
+    if offline:
+        return "origin: not pulled (offline run)"
+    code, out, _ = git(brain, "status", "--porcelain", "--untracked-files=no")
+    if code != 0:
+        return "origin: not pulled (git status failed)"
+    if out.strip():
+        return f"origin: not pulled, a tracked file has changes ({first(out).split()[-1]}); commit it with /save, then /load"
+    code, branch, _ = git(brain, "rev-parse", "--abbrev-ref", "HEAD")
+    branch = branch.strip()
+    if code != 0 or not branch or branch == "HEAD":
+        return "origin: not pulled, no branch checked out"
+    code, err = (fetches or Fetches(brain, offline)).result("origin")
+    if code is None and err == "timed out":
+        return f"origin: not pulled, offline or slow network (no answer in {FETCH_S} s), skipped"
+    if code != 0:
+        return f"origin: not pulled, fetch failed ({first(err) or 'offline'})"
+    target = f"origin/{branch}"
+    code, out, _ = git(brain, "rev-list", "--topo-order", "--left-right", "--count", f"HEAD...{target}")
+    try:
+        ahead, behind = (int(n) for n in out.split())
+    except ValueError:
+        return f"origin: not pulled, {target} not found"
+    if behind == 0:
+        return None
+    if ahead:
+        return (f"origin: diverged from {target} ({ahead} ahead, {behind} behind); show the owner "
+                f"git log --oneline HEAD..{target} and offer the merge, never force it")
+    code, _, err = git(brain, "merge", "--ff-only", "-q", target)
+    if code != 0:
+        return f"origin: the fast-forward failed ({first(err)})"
+    return f"origin: pulled {behind} commit{'s' if behind != 1 else ''} from {target}"
+
+
+UPSTREAM_ADD = "git remote add upstream https://github.com/guyproductmanagement-lab/pmind"
+
+
+def engine_clone(brain):
+    """True for a brain cloned from pmind (it ships the mods marketplace), set up by its owner
+    (PERSONAL.md Name filled): one that should have an upstream remote. Not the engine's own
+    work clone, whose PERSONAL.md is the blank template, and not a brain install.py made."""
+    if not (brain / ".claude-plugin" / "marketplace.json").is_file():
+        return False
+    name = field(section(read(brain / "personal" / "PERSONAL.md"), "Owner"), "Name")
+    return bool(name) and not PLACEHOLDER.search(name)
+
+
+def upstream_notice(brain, offline, fetches=None):
+    """One line when upstream has commits this brain lacks, or when a set-up clone has no upstream
+    remote at all (a second computer cloned from the owner's private copy); None otherwise.
+    Never merges, never adds a remote."""
+    if not has_remote(brain, "upstream"):
+        if engine_clone(brain):
+            return ("No upstream remote: this brain never hears of new pmind versions. Tell the owner "
+                    f"in one line; they add it with {UPSTREAM_ADD} (docs/install.md § Upgrade).")
+        return None
+    if offline:
+        return None
+    code, err = (fetches or Fetches(brain, offline)).result("upstream")
+    if code is None and err == "timed out":
+        return f"version check: offline or slow network (no answer in {FETCH_S} s), skipped"
+    if code != 0:
+        return None  # offline: the next start checks again
+    for ref in ("upstream/main", "upstream/HEAD", "upstream/master"):
+        code, out, _ = git(brain, "rev-list", "--topo-order", "--count", f"HEAD..{ref}")
+        if code == 0:
+            n = int(out.strip() or 0)
+            if not n:
+                return None
+            branch = ref.split("/", 1)[1] if ref != "upstream/HEAD" else "main"
+            version = (read(brain / "core" / "VERSION") or read(brain / "VERSION")).strip() or "?"
+            # pmind keeps the brain in brain/; a deployed brain has it at the root, so git shifts the tree
+            if git(brain, "cat-file", "-e", f"{ref}:brain/AGENTS.md")[0] == 0:
+                cmd = f"git pull --no-rebase -X subtree=brain upstream {branch}"
+            else:
+                cmd = f"git pull --no-rebase upstream {branch}"
+            return (f"New version available: upstream has {n} commit{'s' if n != 1 else ''} this brain lacks. "
+                    f"Tell the owner in one line; they merge it with {cmd} "
+                    f"after reading the docs/CHANGELOG.md entries newer than version {version}. Never merge it yourself.")
+    return None
+
+
+# ---------- config ----------
+
+def config_line(brain):
+    script = brain / "core" / "scripts" / "make_config.py"
+    if not script.is_file():
+        return None
+    def run(*extra):
+        try:
+            return subprocess.run([sys.executable, str(script), *extra], cwd=str(brain), capture_output=True,
+                                  text=True, encoding="utf-8", errors="replace", timeout=CONFIG_S,
+                                  stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            return None
+    r = run("--check")
+    if r is None:
+        return "FAILED: make_config.py --check timed out; run it by hand"
+    if r.returncode == 0:
+        return None
+    if r.returncode != 1:
+        return f"FAILED: make_config.py --check exited {r.returncode}: {first(r.stderr or r.stdout)}"
+    b = run()
+    if b is None or b.returncode != 0:
+        why = "timed out" if b is None else f"exited {b.returncode}: {first(b.stderr or b.stdout)}"
+        return f"FAILED: brain.config.json is stale and make_config.py {why}"
+    return "config: brain.config.json was stale or missing; rebuilt it"
+
+
+# ---------- recurring reads ----------
+
+def read_rows(brain):
+    """(name, due cell, last run cell) for each row of the recurring reads table, found by its headers."""
+    rows, header = [], None
+    for line in read(brain / "knowledge" / "org" / "recurring-reads.md").split("\n"):
+        s = line.strip()
+        if not s.startswith("|"):
+            header = None
+            continue
+        cells = [c.strip() for c in s.strip("|").split("|")]
+        if all(set(c) <= set("-: ") for c in cells):
+            continue
+        if header is None:
+            header = [c.lower() for c in cells]
+            continue
+        if "read" not in header:
+            continue
+        row = dict(zip(header, cells))
+        due = next((v for k, v in row.items() if k.startswith("due")), "")
+        last = next((v for k, v in row.items() if k.startswith("last")), "")
+        rows.append((row["read"], due, last))
+    return rows
+
+
+def turned_on(brain):
+    """The lower-case text that names the reads that are on, from PERSONAL.md § Cadence settings."""
+    body = section(read(brain / "personal" / "PERSONAL.md"), "Cadence settings")
+    on = field(body, "Recurring reads at session start")
+    on = "" if unset(on) else PLACEHOLDER.sub("", on)
+    if field(body, "Daily brief").lower().startswith("on"):
+        on += " daily brief"
+    return on.lower()
+
+
+def due_reads(brain, today):
+    """(due lines, runner lines)."""
+    on = turned_on(brain)
+    due, runners = [], []
+    for name, cell, last in read_rows(brain):
+        if not name or name.lower() not in on:
+            continue
+        runner = re.search(r"runner:\s*([^;|]+)", cell, re.I)
+        low = PLACEHOLDER.sub("", (cell[:runner.start()] if runner else cell).lower())
+        m = re.search(r"every\s+(\d+)\s+days?", low)
+        period = int(m.group(1)) if m else next((d for w, d in PERIODS.items() if w in low), None)
+        if period is None:
+            continue  # no cadence set, or none
+        dates = DATE.findall(last)
+        last_day = max(dates) if dates else None
+        age = (today - datetime.date.fromisoformat(last_day)).days if last_day else None
+        if age is not None and age < period:
+            continue
+        since = f"last run {last_day}" if last_day else "never run"
+        if runner and not unset(runner.group(1)):
+            runners.append(f"{name} ({since}): its runner, {runner.group(1).strip()}, missed a run; "
+                           "start the runner, never read it in the session")
+        else:
+            due.append(f"{name} ({since})")
+    # The daily brief runs the chat sweep (/brief § Chat sweep): Chat mentions waits for it that day.
+    if any(x.lower().startswith("daily brief") for x in due + runners):
+        due = [x for x in due if not x.lower().startswith("chat mentions")]
+    return due, runners
+
+
+# ---------- copies outside the brain, after the move into core/ ----------
+
+MOVED = ("scripts", "skills", "rules", "mods", "installer", "templates", "evals")
+
+
+def read_json(path):
+    try:
+        return json.loads(pathlib.Path(path).read_text("utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+
+
+def same_folder(a, b):
+    try:
+        return os.path.normcase(str(pathlib.Path(a).resolve())) == os.path.normcase(str(pathlib.Path(b).resolve()))
+    except (OSError, ValueError):
+        return False
+
+
+def outside_copies(brain, home=None):
+    """Lines for copies in ~/.claude that still name the engine folders' old place at the root:
+    the install --claude-home stubs and commands, and mods installed from this brain's marketplace.
+    Silent when the brain still has the old layout or nothing outside points at it."""
+    if any((brain / d).exists() for d in MOVED):
+        return []  # the old layout, or a merge not finished: nothing has moved yet
+    old = [d for d in MOVED if (brain / "core" / d).is_dir()]
+    if not old:
+        return []
+    claude = pathlib.Path(home or os.path.expanduser("~")) / ".claude"
+    out = []
+    rec = read_json(claude / "pm-brain-installs.json") or {}
+    items = ((rec.get("brains") or {}).get(brain.resolve().as_posix()) or {}).get("items") or {}
+    old_path = re.compile(r"(?<![\w./-])(" + "|".join(old) + r")/")
+    for rel, meta in items.items():
+        src = meta.get("source") if isinstance(meta, dict) else None
+        f = claude / rel
+        if (src and not pathlib.Path(src).exists()) or (rel.startswith("commands/") and f.is_file()
+                                                        and old_path.search(read(f))):
+            out.append("The engine folders moved into core/ and the commands or skill stubs in ~/.claude still "
+                       "name the old paths. Tell the owner in one line; the fix is "
+                       f"{'py -3' if os.name == 'nt' else 'python3'} core/scripts/install.py --claude-home.")
+            break
+    market = read_json(brain / ".claude-plugin" / "marketplace.json") or {}
+    name = market.get("name")
+    known = (read_json(claude / "plugins" / "known_marketplaces.json") or {}).get(name) or {}
+    if name and same_folder((known.get("source") or {}).get("path") or known.get("installLocation") or "", brain):
+        installed = {k.partition("@")[0]: v for k, v in
+                     ((read_json(claude / "plugins" / "installed_plugins.json") or {}).get("plugins") or {}).items()
+                     if k.partition("@")[2] == name}
+        stale = []
+        for entry in market.get("plugins") or []:
+            rows = installed.get(entry.get("name"))
+            rows = rows if isinstance(rows, list) else [rows] if rows else []
+            want = (read_json(brain / str(entry.get("source", "")) / ".claude-plugin" / "plugin.json") or {}).get("version")
+            if rows and isinstance(rows[0], dict) and want and rows[0].get("version") != want:
+                stale.append(entry["name"])
+        if stale:
+            out.append(f"Installed mods older than the brain's copy: {', '.join(stale)}. Tell the owner in one line; "
+                       f"the fix is {'py -3' if os.name == 'nt' else 'python3'} core/scripts/mod_versions.py --fix.")
+    return out
+
+
+# ---------- the context ----------
+
+def machine_sync(brain):
+    body = section(read(brain / "personal" / "PERSONAL.md"), "Machine sync")
+    repo = field(body, "Sync repo")
+    if unset(repo):
+        return None
+    return (f"Machine sync is on (sync repo {repo}): run its steps from docs/machine-sync.md § At startup; "
+            "one line each in the orientation for a repo not on disk, dirty, diverged or behind")
+
+
+def build(brain, source, offline, today):
+    lines = []
+    failed = []
+    light = source in ("clear", "compact")  # context only: no fetch, no orientation
+    lines.append(f"PM Brain startup load (core/scripts/startup.py, {today.isoformat()}, session {source or 'load'}).")
+    if no_company(brain):
+        lines.append("Read in full before the first reply: personal/PERSONAL.md and INDEX.md. COMPANY.md says Name: none, "
+                     "so skip every company/ file and company skill (core/rules/no-company.md). AGENTS.md overrides default behavior.")
+    else:
+        lines.append("Read in full before the first reply: company/COMPANY.md, personal/PERSONAL.md and INDEX.md. "
+                     "AGENTS.md overrides default behavior for the session.")
+
+    notes = []
+    code, _, why = git(brain, "rev-parse", "--is-inside-work-tree")
+    if code is None:
+        notes.append(f"git: {why}; no pull and no version check")
+    elif code != 0:
+        notes.append("git: the brain is not a git repository yet; no pull and no version check")
+    elif not light:
+        fetches = Fetches(brain, offline)
+        for step in (lambda: pull_origin(brain, offline, fetches), lambda: upstream_notice(brain, offline, fetches)):
+            try:
+                line = step()
+            except Exception as e:  # noqa: BLE001  one step failing never stops the rest
+                line = f"FAILED: git step: {e}"
+            if line:
+                (failed if line.startswith("FAILED") else notes).append(line)
+    try:
+        c = config_line(brain)
+    except Exception as e:  # noqa: BLE001
+        c = f"FAILED: config check: {e}"
+    if c:
+        (failed if c.startswith("FAILED") else notes).append(c)
+    if light:
+        return "\n".join(lines + failed + notes) + "\n"
+
+    ms = machine_sync(brain)
+    if ms:
+        notes.append(ms)
+    try:
+        notes.extend(outside_copies(brain))
+    except Exception as e:  # noqa: BLE001
+        failed.append(f"FAILED: check of the copies in ~/.claude: {e}")
+    try:
+        due, runners = due_reads(brain, today)
+    except Exception as e:  # noqa: BLE001
+        due, runners = [], []
+        failed.append(f"FAILED: recurring reads: {e}")
+    if due:
+        notes.append("Recurring reads due today: " + "; ".join(due) + ". Start each now as its own background research "
+                     "agent, briefed with its row name per .claude/commands/load.md § Recurring reads; do not wait for them.")
+    notes.extend(f"Recurring read overdue: {r}" for r in runners)
+    lines += failed + notes
+    lines.append("Then give the orientation, short: FAILED lines first, then the new-version line if any, then what is "
+                 "open and due today (INDEX.md threads by urgency, knowledge/org/waiting-on-owner.md, pending decisions "
+                 "in decisions/INDEX.md, today's brief in drafts/ when there is one), checking each open item's source "
+                 "live first. Never surface self/. Then the batched gate questions for items parked as unclear "
+                 "(core/rules/unclear-items.md § The gate). End with one line quoting PERSONAL.md § Autonomy setting.")
+    return "\n".join(lines) + "\n"
+
+
+
+def read_hook_input(wait):
+    """The SessionStart hook's JSON on stdin, or {} when nothing arrives within `wait` seconds."""
+    import threading
+    box = {}
+
+    def reader():
+        try:
+            box["text"] = sys.stdin.read()
+        except (OSError, ValueError):
+            box["text"] = ""
+    th = threading.Thread(target=reader, daemon=True)
+    th.start()
+    th.join(wait)
+    try:
+        return json.loads(box.get("text") or "{}")
+    except ValueError:
+        return {}
+
+def main(argv):
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    try:
+        p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+        p.add_argument("--root", help="the brain (default: the repo that holds this script)")
+        p.add_argument("--offline", action="store_true", help="no git fetch")
+        p.add_argument("--source", help="startup, resume, clear or compact (default: the hook's input, else load)")
+        p.add_argument("--today", help=argparse.SUPPRESS)  # tests
+        a = p.parse_args(argv)
+        brain = pathlib.Path(a.root).resolve() if a.root else pathlib.Path(__file__).resolve().parents[2]
+        source = a.source
+        if source is None and sys.stdin is not None and not sys.stdin.isatty():
+            data = read_hook_input(1.0)  # the hook sends JSON and closes stdin; a bare run never blocks
+            source = data.get("source") if isinstance(data, dict) else None
+        if source in ("startup", "clear", "compact", "resume") and os.environ.get("PM_BRAIN_STARTUP", "").lower() == "off":
+            return 0  # turned off for this machine (.claude/settings.local.json env); /load still runs it
+        today = datetime.date.fromisoformat(a.today) if a.today else datetime.date.today()
+        sys.stdout.write(build(brain, source, a.offline, today))
+    except SystemExit as e:
+        if e.code not in (0, None):
+            print("FAILED: startup.py: bad arguments; run it with --help")
+    except Exception as e:  # noqa: BLE001  the hook never fails the session
+        print(f"FAILED: startup.py: {type(e).__name__}: {e}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

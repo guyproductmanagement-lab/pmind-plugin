@@ -1,0 +1,15 @@
+# Recurring reads
+
+Reads `/load` runs when due: the one list. PERSONAL.md § Cadence settings turns rows on by these names, startup lists the rows due each day, and `/load` § Recurring reads says what each row does. Each row: what it reads, when it is due, the files it writes, its last run.
+
+- Chat mentions is the brain's one chat sweep and its row holds the one sweep date: [`/brief`](../../.claude/commands/brief.md) § Chat sweep, run by `/brief` or alone. Nothing else searches chat for asks of the owner
+- Open-items check runs the [`whats-open`](../../core/skills/whats-open/SKILL.md) skill's verify and close steps (4, 5 and 10) on the waiting list the sweep fills; no chat search, no reply
+
+| Read | Due when | Writes | Last run |
+| --- | --- | --- | --- |
+| Chat mentions | daily; /brief runs it on days it runs | knowledge/org/waiting-on-owner.md | <YYYY-MM-DD HH:MM> |
+| Meeting ingest | daily | knowledge/org/meetings/, knowledge/users/voc/calls/, knowledge/org/waiting-on-owner.md § Unclear | <YYYY-MM-DD> |
+| Open-items check | weekly | knowledge/org/waiting-on-owner.md | <YYYY-MM-DD> |
+| Release notes | weekly | knowledge/product/release-notes/ | <YYYY-MM-DD> |
+| Competitor refresh | <monthly / none> | knowledge/market/ | <YYYY-MM-DD> |
+| Daily brief | daily, when § Cadence settings says `Daily brief: on`; runner: <none / core/scripts/jobs brief job> | drafts/YYYY-MM-DD-brief.md, drafts/YYYY-MM-DD-prep-<first-last>.md; through Chat mentions, knowledge/org/waiting-on-owner.md | <YYYY-MM-DD HH:MM> |

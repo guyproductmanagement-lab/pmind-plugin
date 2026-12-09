@@ -1,0 +1,222 @@
+#!/usr/bin/env bash
+# One command runs every brain self-test and prints a pass/fail table.
+#
+#   bash core/scripts/selftest.sh           de-slop fixtures, structure, shared hook copies, config, tests, leaks,
+#                                      rules, loader (every rules folder loads), pull (brain pull at
+#                                      session start), carry check,
+#                                      near-duplicate rules (warns), cites and paths
+#   bash core/scripts/selftest.sh --evals   also the skill regression evals (calls the model, costs money)
+#   bash core/scripts/selftest.sh --share   before a copy leaves the machine: leak hits in your own
+#                                      folders and on your own name fail instead of warn
+#   bash core/scripts/selftest.sh --inbox DIR   the rules check also covers the session memory
+#                                      folder DIR: every rule file there has a MEMORY.md line
+#   bash core/scripts/selftest.sh --brain PATH [--person DIR] [--company DIR] [--inbox DIR]
+#                                      a brain other than the engine, its layers DIR relative
+#                                      to PATH (default person, company): config (make_config
+#                                      --check, export.py --check), rules, cites (each layer,
+#                                      repo root PATH), leaks, loader (every rules folder of its
+#                                      config loads) and alwayson (home-CLAUDE.md, CLAUDE.md, its
+#                                      imports and the rules index together under 15,360 bytes). The config
+#                                      file is brain.config.json in the folder that holds both
+#                                      layers; check_cites-ignore.txt there, and each layer's own
+#                                      (company/check_cites-ignore.txt), are used when present.
+#                                      engleaks: the engine-owned files (core/installer/manifest.json)
+#                                      against that brain's leak-terms.txt files; a hit outside
+#                                      archive/ fails, the owner's own files are never scanned
+#   PM_BRAIN=DIR bash core/scripts/selftest.sh   the engleaks step reads DIR's leak-terms.txt files
+#                                      (local/leak-terms.txt, untracked, works too); without
+#                                      either it is a skip
+#
+# The table gives each step's wall time in seconds (TIME), the total under it.
+# Exit 0 when nothing failed (warnings and skips pass), 1 when any step failed.
+# Works from any folder; Git Bash on Windows, bash on Mac and Linux.
+
+set -u
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ROOT" || exit 1
+export PYTHONIOENCODING=utf-8
+
+RUN_EVALS=0
+SHARE=()
+INBOX=()
+BRAIN=""
+PERSON=person
+COMPANY=company
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --evals) RUN_EVALS=1 ;;
+    --share) SHARE=(--share) ;;
+    --inbox) [ $# -ge 2 ] || { echo "--inbox needs a folder" >&2; exit 2; }; INBOX=(--inbox "$2"); shift ;;
+    --brain) [ $# -ge 2 ] || { echo "--brain needs a folder" >&2; exit 2; }; BRAIN="$2"; shift ;;
+    --person) [ $# -ge 2 ] || { echo "--person needs a folder" >&2; exit 2; }; PERSON="$2"; shift ;;
+    --company) [ $# -ge 2 ] || { echo "--company needs a folder" >&2; exit 2; }; COMPANY="$2"; shift ;;
+    -h|--help) sed -n 2,32p "$ROOT/core/scripts/selftest.sh"; exit 0 ;;
+    *) echo "unknown option: $1" >&2; exit 2 ;;
+  esac
+  shift
+done
+
+# Python: the Windows launcher first (python3 there is often a stub that runs nothing).
+if command -v py >/dev/null 2>&1 && py -3 -c "" >/dev/null 2>&1; then
+  PY=(py -3)
+elif command -v python3 >/dev/null 2>&1; then
+  PY=(python3)
+else
+  echo "selftest: no Python 3 found (py -3 or python3)" >&2
+  exit 1
+fi
+
+ROWS=()
+FAILED=0
+
+# step <name> <command...>: runs it, shows its output indented, records one table row.
+# Exit codes: 0 pass, 3 warn, 4 skip, anything else fail. The last output line is the detail.
+# now_ms: wall clock in milliseconds (EPOCHREALTIME, bash 5; whole seconds on older bash).
+now_ms() {
+  if [ -n "${EPOCHREALTIME:-}" ]; then
+    local t="${EPOCHREALTIME/[.,]/}"
+    echo $(( 10#$t / 1000 ))
+  else
+    echo $(( SECONDS * 1000 ))
+  fi
+}
+START_MS="$(now_ms)"
+
+# secs <ms>: 1234 -> 1.2
+secs() { printf '%d.%d' $(( $1 / 1000 )) $(( ($1 % 1000) / 100 )); }
+
+step() {
+  local name="$1"; shift
+  echo "== $name"
+  local outp code t0 took
+  t0="$(now_ms)"
+  outp="$("$@" 2>&1)"; code=$?
+  took="$(secs $(( $(now_ms) - t0 )))s"
+  [ -n "$outp" ] && printf '%s\n' "$outp" | sed 's/^/   /'
+  local detail status
+  detail="$(printf '%s\n' "$outp" | sed '/^[[:space:]]*$/d' | tail -n 1 | sed 's/^[[:space:]]*//' | cut -c1-90)"
+  case "$code" in
+    0) status=PASS ;;
+    3) status=WARN ;;
+    4) status=SKIP ;;
+    *) status=FAIL; FAILED=1 ;;
+  esac
+  ROWS+=("$(printf '%-12s %-5s %7s %s' "$name" "$status" "$took" "$detail")")
+}
+
+# near_dup.py always exits 0; any pair found turns into a warning, never a failure.
+near_dup_step() {
+  local outp
+  outp="$("${PY[@]}" core/scripts/near_dup.py . --exclude editions 2>&1)" || { printf '%s\n' "$outp"; return 1; }
+  printf '%s\n' "$outp"
+  [ "$(printf '%s\n' "$outp" | tail -n 1)" = "0 near-duplicate pairs" ] && return 0
+  return 3
+}
+
+# engine_only <command...>: the mods (and examples/) ship only in the engine clone; a brain that
+# core/scripts/install.py made installs the mods as plugins and has no core/mods/ folder, so these rows skip.
+engine_only() {
+  [ -d core/mods ] || { echo "no core/mods/ here: the mods live in the engine clone and install as plugins; skipped"; return 4; }
+  "$@"
+}
+
+# The context mod's loader on examples/acme-notes: a home session gets the writing rules on drafts/,
+# a subagent the discovery rules on knowledge/users/, and the fixture per rules folder fails a
+# folder that never loads. Needs node 24 or newer (it runs .ts as is); skipped without it.
+loader_step() {
+  command -v node >/dev/null 2>&1 || { echo "node not on PATH; skipped"; return 4; }
+  node core/mods/context/tests/acme.mjs
+}
+
+# The context mod's SessionStart brain pull on throwaway clones: behind, current, dirty, diverged, offline.
+pull_step() {
+  command -v node >/dev/null 2>&1 || { echo "node not on PATH; skipped"; return 4; }
+  command -v git >/dev/null 2>&1 || { echo "git not on PATH; skipped"; return 4; }
+  node core/mods/context/tests/pull.mjs
+}
+
+# --brain: the rows that read a brain's own files, against that brain; the engine's rows are skipped.
+if [ -n "$BRAIN" ]; then
+  [ -d "$BRAIN" ] || { echo "--brain: $BRAIN is not a folder" >&2; exit 2; }
+  BRAIN="$(cd "$BRAIN" && pwd)"
+  PERSON="${PERSON%/}"; COMPANY="${COMPANY%/}"
+  for d in "$PERSON" "$COMPANY"; do
+    [ -d "$BRAIN/$d" ] || { echo "--brain: no layer folder $BRAIN/$d" >&2; exit 2; }
+  done
+  # The folder that holds both layers: layers for layers/person and layers/company, . for person and company.
+  LAYERS="$(dirname "$PERSON")"
+  [ "$LAYERS" = "$(dirname "$COMPANY")" ] || { echo "--brain: --person and --company must share a parent folder" >&2; exit 2; }
+  CONFIG="$BRAIN/$LAYERS/brain.config.json"
+  IGNORE=()
+  [ -f "$BRAIN/$LAYERS/check_cites-ignore.txt" ] && IGNORE=(--ignore "$BRAIN/$LAYERS/check_cites-ignore.txt")
+  config_brain() {
+    "${PY[@]}" "$ROOT/core/scripts/make_config.py" --brain "$BRAIN" --person "$PERSON" --company "$COMPANY" \
+      --out "$CONFIG" --check || return 1
+    "${PY[@]}" "$ROOT/core/scripts/checks/export.py" --check --config "$CONFIG"
+  }
+  cites_brain() {
+    local rc=0 d
+    for d in "$COMPANY" "$PERSON"; do
+      # Exit 4 means the layer has no cite targets yet (a fresh install's blank company/): skip it.
+      # The ignore files: the shared one next to brain.config.json, then the layer's own; paths in
+      # both read against the layer folder, as check_cites prints them.
+      local r=0 ign=(${IGNORE[@]+"${IGNORE[@]}"})
+      [ -f "$BRAIN/$d/check_cites-ignore.txt" ] && ign+=(--ignore "$BRAIN/$d/check_cites-ignore.txt")
+      (cd "$BRAIN" && "${PY[@]}" "$ROOT/core/scripts/check_cites.py" "$d" --repo-root . ${ign[@]+"${ign[@]}"}) || r=$?
+      [ "$r" = 0 ] || [ "$r" = 4 ] || rc=1
+    done
+    return $rc
+  }
+  loader_brain() {
+    command -v node >/dev/null 2>&1 || { echo "node not on PATH; skipped"; return 4; }
+    node "$ROOT/core/mods/context/tests/brain.mjs" "$CONFIG"
+  }
+  step config  config_brain
+  step rules   "${PY[@]}" core/scripts/selftest_checks.py rules --root "$BRAIN/$LAYERS" ${INBOX[@]+"${INBOX[@]}"}
+  step cites   cites_brain
+  step leaks   "${PY[@]}" core/scripts/selftest_checks.py leaks --owned --root "$BRAIN/$LAYERS" ${SHARE[@]+"${SHARE[@]}"}
+  # The engine itself, against this brain's terms: any hit outside archive/ fails. Only the files
+  # core/installer/manifest.json makes engine-owned: the owner's own work is the leaks row's to warn on.
+  step engleaks "${PY[@]}" core/scripts/selftest_checks.py leaks --engine --engine-owned --terms "$BRAIN/$COMPANY/leak-terms.txt" --terms "$BRAIN/$PERSON/leak-terms.txt"
+  step loader  loader_brain
+  step alwayson "${PY[@]}" core/scripts/selftest_checks.py alwayson --root "$BRAIN" --config "$CONFIG" \
+    --person "$PERSON" --company "$COMPANY"
+else
+  step deslop    "${PY[@]}" core/scripts/deslop.py --selftest
+  step structure "${PY[@]}" core/scripts/selftest_checks.py structure
+  step shared    engine_only "${PY[@]}" core/scripts/sync_shared.py --check
+  step config    "${PY[@]}" core/scripts/selftest_checks.py config
+  step tests     "${PY[@]}" core/scripts/selftest_checks.py tests
+  step leaks     "${PY[@]}" core/scripts/selftest_checks.py leaks ${SHARE[@]+"${SHARE[@]}"}
+  # Owner terms in engine files, when a term list is at hand (PM_BRAIN or local/leak-terms.txt);
+  # a hit outside archive/ fails, no list is a skip.
+  step engleaks  "${PY[@]}" core/scripts/selftest_checks.py leaks --engine
+  step rules     "${PY[@]}" core/scripts/selftest_checks.py rules ${INBOX[@]+"${INBOX[@]}"}
+  step loader engine_only loader_step
+  step pull engine_only pull_step
+  step carry     "${PY[@]}" core/scripts/carry_check.py --selftest
+  step neardup near_dup_step
+  step cites     "${PY[@]}" core/scripts/check_cites.py . --ignore core/scripts/check_cites-ignore.txt
+  if [ "$RUN_EVALS" = 1 ]; then
+    if command -v claude >/dev/null 2>&1; then
+      step evals   "${PY[@]}" core/evals/run_evals.py --run
+    else
+      ROWS+=("$(printf '%-12s %-5s %7s %s' evals SKIP - 'claude CLI not on PATH; the evals run the model through it')")
+    fi
+  else
+    ROWS+=("$(printf '%-12s %-5s %7s %s' evals SKIP - 'costs money; run with --evals')")
+  fi
+fi
+
+echo
+printf '%-12s %-5s %7s %s\n' STEP RESULT TIME DETAIL
+printf '%-12s %-5s %7s %s\n' ------------ ----- ------- ------
+printf '%s\n' "${ROWS[@]}"
+echo
+echo "total $(secs $(( $(now_ms) - START_MS )))s"
+if [ "$FAILED" = 1 ]; then
+  echo "selftest: FAILED"
+  exit 1
+fi
+echo "selftest: passed"
+exit 0

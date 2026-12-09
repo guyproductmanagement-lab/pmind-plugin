@@ -1,0 +1,25 @@
+{
+  "name": "pmind",
+  "version": "0.1.0",
+  "description": "A second brain for product managers. /pmind:deploy sets the brain up in your folder; then every pmind command, skill and helper agent works there, and nothing goes out without your yes.",
+  "author": {
+    "name": "guyproductmanagement-lab"
+  },
+  "homepage": "https://github.com/guyproductmanagement-lab/pmind-plugin",
+  "license": "MIT",
+  "keywords": [
+    "product-management",
+    "second-brain",
+    "pm-brain"
+  ],
+  "commands": "./.claude/commands/",
+  "agents": [
+    "./.claude/agents/audit.md",
+    "./.claude/agents/code-read.md",
+    "./.claude/agents/fix.md",
+    "./.claude/agents/prod-pull.md",
+    "./.claude/agents/research.md"
+  ],
+  "skills": "./core/skills/",
+  "hooks": "./hooks/hooks.json"
+}

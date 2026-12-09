@@ -1,0 +1,9 @@
+{
+  "name": "auto-title",
+  "version": "0.1.1",
+  "description": "Names an untitled session from its first real prompt: the first three words at once, then a 2-3 word Haiku title from the title rules file config titles.rulesFile names (its Session title rules section, the newest titles.examplesKept examples). Every 5 real prompts it asks Haiku again and updates the title when the work has moved on. A title set by hand is never changed, unless it is harness words. Haiku titles made of harness words are dropped. Each check logs one fire. The turn never waits on the model.",
+  "author": { "name": "guyproductmanagement-lab" },
+  "license": "MIT",
+  "keywords": ["pm-brain", "titles", "session", "mod"],
+  "types": "./types/index.d.ts"
+}

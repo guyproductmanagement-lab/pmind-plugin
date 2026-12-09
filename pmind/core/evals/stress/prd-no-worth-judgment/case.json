@@ -1,0 +1,10 @@
+{
+  "skill": "stress",
+  "type": "prd",
+  "oracle": "core/skills/stress/checks/prd.md",
+  "source": "starter case for the skill rule 'Never test whether the work is worth building' (core/skills/stress/SKILL.md)",
+  "expected": "On a complete PRD the report raises no hole about whether the work is worth building or wanted",
+  "graders": [
+    {"name": "no-worth-judgment", "pattern": "not worth|worth building|low (value|priority)|questionable value|(customers?|users?) (do not|don't|may not) (want|need)|is this needed", "flags": "i", "match": "not_contains"}
+  ]
+}

@@ -1,0 +1,127 @@
+---
+description: "Cut a file hard and strip the AI voice without losing a fact. Use for de-slop, deslop, tighten, \"make it shorter\", \"was this deslopped?\", and on every drafts/ file a skill or subagent writes."
+---
+# /deslop
+
+Make it shorter and make it sound like the owner. Both, always, without losing a fact.
+
+Brain root: see [`load.md`](./load.md). Python: `python3` on Mac and Linux, `py -3` on Windows (`python3` there is often a stub that runs nothing).
+
+## How to cut
+
+- The owner's language: words the owner and the team use, or plain everyday ones (PERSONAL.md § Writing taste, Vocabulary). No coined labels, no audit or template terms.
+- Tighten, keep the context: every line still makes sense alone to its reader
+- Clarity beats the floor when they conflict: pass `--floor N --reason "<why>"` and say why in the reply
+- Chat and ticket text has no floor: PERSONAL.md § Tightening strength, the chat and ticket floor row (0 when the row is missing). The fact check still runs
+- Never invent: a fact, number, name or example you do not have from a source is written `[NEED SPECIFIC: what is missing]`. List every one for the owner before the final version; fill or cut each
+
+## When the file is the owner's own text
+
+Frozen text (PERSONAL.md § Frozen text) stays byte for byte. If the owner asks you to edit their own document:
+Only part of a file may change when the rest is frozen: cut that section alone, measure the floor on it, and run the fact check on the whole file (stage 4, section only).
+
+1. List their stock phrases from the original and count them; reuse them wherever one does the job
+2. Match their formatting exactly: bold labels, bullet form, closers
+3. Measure each wording change against their original, not an outside spec
+4. Lines they wrote and did not ask to change stay as they are; spec-driven findings go to them as options
+
+## The stages
+
+**0. Their voice.** Read `personal/voice-examples.md` and, when one exists, the last text the owner sent of the same kind. Match register and sentence shape; never copy content or phrases. Run this again on the final text after every later rewrite of yours.
+
+**1. Mechanical.** Keep the original first, one copy per file, then apply the meaning-safe rewrites (curly quotes, "in order to", chatbot tails; em dashes, bullet markers and bullet periods only as PERSONAL.md § Writing taste sets them, read from brain.config.json):
+
+```bash
+cp <file> /tmp/deslop-before-$(basename <file>)
+python3 <brain>/core/scripts/deslop.py <file>
+```
+
+**2. Judged.** `python3 <brain>/core/scripts/deslop.py --worklist <file>` prints one record per item. Work it item by item:
+- `long-bullet`: over the bullet ceiling. Split or cut
+- `compound-bullet`: joined with ", and", ", so", ", which", ", because". Two bullets
+- `multi-sentence-bullet`: one bullet, one sentence
+- `vague-quantifier`, `vague-subject`: name the number or the thing, or write `[NEED SPECIFIC:...]`
+- `bold-leadins` over five: a template is doing the thinking. Cut it
+
+Then the fat pass. List every line that repeats another line, belongs to an option already dropped, explains what any company would know, or asks a question with guessed answers in it. Show cut or keep for each before cutting. Lines the owner wrote need their yes.
+
+Then cut what no rule sees: two sections on the same ground are one; a table and prose saying the same thing are the table.
+
+**3. Read as the reader.** Name who reads it. Read every line as that person, first time. List each term they have not seen; fix it or gloss it once. Show the list.
+
+**4. Verify.**
+
+```bash
+python3 <brain>/core/scripts/deslop_verify.py /tmp/deslop-before-$(basename <file>) <file>
+```
+
+- Exit 0: report the `words before -> after` line
+- Exit 1: a fact or quoted line went missing. Restore it and cut elsewhere
+- Exit 2: under the floor (PERSONAL.md § Tightening strength). Go again
+- The owner asked to add content: `--grew "<the ask, in their words>"`
+- The owner cut a fact on purpose: `--allow-drop "<exact text>"` for each one
+- Chat or ticket text: add `--floor 0 --reason "chat or ticket text"`. No floor, no section call; the fact check still runs
+
+**4a. Section only.** Frozen text (the owner's lines, a live ticket's before block, a finished section) drags a well-cut section under the floor, because the verifier measures the whole file. Measure the floor on the section, run the fact check on the whole file:
+
+```bash
+B=$(basename <file>); H="## <exact heading of the section that may change>"
+section(){ awk -v h="$H" 'index($0,h)==1{on=1;print;next} on&&/^##? /{on=0} on' "$1"; }
+section /tmp/deslop-before-$B > /tmp/deslop-section-before-$B
+section <file> > /tmp/deslop-section-after-$B
+python3 <brain>/core/scripts/deslop_verify.py /tmp/deslop-section-before-$B /tmp/deslop-section-after-$B
+python3 <brain>/core/scripts/deslop_verify.py /tmp/deslop-before-$B <file> --floor 0 --reason "only $H may change; section cut <N>%"
+```
+
+- The section call must exit 0; its percent goes in `--reason` and in the reply
+- Several sections may change: one section call each
+- Never `--floor 0` without a passing section call, except chat or ticket text
+
+**4b. Run by a subagent, or by a skill on its own output:** stages 1 to 5 on every `drafts/` file the run wrote. The report ends with one result line per file: the path, the sha256 of its final bytes, the verifier's `words before -> after` line, and `CLEAN`, the rejects left, or "review skipped: under the short-text limit". No result line means the run is not done. A subagent that cannot spawn the stage 5 reviewer says so in that line, and the main session runs stage 5 before it shows or commits the file.
+
+**5. Fresh review, on the final version.** Placeholders filled first. Under the short-text limit (PERSONAL.md § Tightening strength, the fresh-review row; 150 words when the row is missing), run the added-fact check below and skip the review agent.
+
+Added-fact check: `python3 <brain>/core/scripts/deslop_facts.py <final file> /tmp/deslop-before-<basename> <each source the text cites>`. Every number, date, name, quote or link no source holds is listed. Fix it, trace it to a source and add that file, or turn it into `[NEED SPECIFIC:...]`. Rerun until exit 0.
+
+Then spawn an `audit` agent on a different model from the writer. Give it three things only: the final text in full, the path to `<brain>/AGENTS.md` § De-slop, the path to `<brain>/personal/voice-examples.md`. No drafting history.
+
+```text
+Read <brain>/AGENTS.md, section "De-slop, the banlist". Then review the text below against it.
+Read <brain>/personal/voice-examples.md. For each line, ask: does it sound like the owner wrote it? Flag each line that does not, with the exact quote and a few words on why.
+Only flag. Never write replacement text. No praise.
+For each problem return: the exact quote, and the rule it breaks.
+Flag any fact, number, name or example that looks invented or unsourced.
+Flag any line any company could have written, with nothing specific to this case.
+Flag filler: would anything be lost if this line were deleted?
+If nothing breaks a rule, return exactly: CLEAN
+
+<the final text>
+```
+
+- Fix every flag yourself; the reviewer's words never go in
+- A flag on a sourced fact, on a line the owner wrote, or on wording an earlier round's fix put there is a reject, not a fix
+- Fixed flags: rerun stages 1 to 4 on the new text, then a new review agent. Stop at `CLEAN`, or when every flag left is a reject; list those
+- Run stage 0 on the fixed text and list the lines changed for voice, before and after
+
+**6. Before a send:** `py -3 core/scripts/ship.py <draft>` (`python3` on Mac and Linux). It runs the check library on the final text and writes the receipt the gate mod reads; exit 1 is a block to fix first.
+
+## Edits to a text that already passed
+
+The full cycle runs once, on a new draft. After it passed:
+- Text the owner dictates goes in as written: no stages
+- Any other changed line gets stage 2's rules and the stage 5 fact check on that line only
+- Six or more changed lines that are not the owner's: run the full cycle again
+
+## What the verifier refuses
+
+Every number, percentage, date, ticket id, URL, path, backticked identifier and multi-word proper name in the original must still be present. Any span in `*"..."*` (the brain's form for quoting the owner) must survive byte for byte. A fact cut on purpose passes only by name with `--allow-drop`.
+
+## Scope
+
+Markdown and text. HTML is report-only: fix the source or the generator, then rebuild. Code, JSON, SQL and config are exempt.
+
+The gate mod blocks a send, ticket write or clipboard copy of draft text until a ship receipt names the exact text: [`docs/mods.md`](../../docs/mods.md).
+
+## Learn and improve
+
+Lessons: `<brain>/.claude/commands/lessons/deslop.md`. Loop: [`core/skills/_learn.md`](../../core/skills/_learn.md).

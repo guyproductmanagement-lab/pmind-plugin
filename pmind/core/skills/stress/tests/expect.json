@@ -1,0 +1,34 @@
+{
+  "sections": [
+    "Steps",
+    "Reader brief",
+    "Fact brief",
+    "Type notes"
+  ],
+  "files": [
+    "runs.md"
+  ],
+  "file_sections": {
+    "checks/prd.md": [
+      "Reader checks",
+      "Fact checks",
+      "Owner's rulings",
+      "Proposed",
+      "Not checks"
+    ],
+    "checks/deck.md": [
+      "Reader checks",
+      "Fact checks",
+      "Owner's rulings",
+      "Proposed",
+      "Not checks"
+    ],
+    "checks/changelog.md": [
+      "Reader checks",
+      "Fact checks",
+      "Owner's rulings",
+      "Proposed",
+      "Not checks"
+    ]
+  }
+}

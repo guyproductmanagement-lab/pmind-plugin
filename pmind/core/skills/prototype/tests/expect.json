@@ -1,0 +1,16 @@
+{
+  "sections": [
+    "Files it uses",
+    "Steps",
+    "Build brief",
+    "Merge brief",
+    "Data check",
+    "QA checklist",
+    "Handoff",
+    "UI/UX project flow",
+    "Advanced"
+  ],
+  "path_ok": [
+    "knowledge/product/prototypes.md"
+  ]
+}

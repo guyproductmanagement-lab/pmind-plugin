@@ -1,0 +1,9 @@
+{
+  "name": "context",
+  "version": "0.1.1",
+  "description": "What the model reads, never what it may do: rules files whose loads_on glob matches a touched brain path, once per rule per agent loop and again after /clear or compaction; agent lines and the rules folders a brief names on SubagentStart; the fan-out gate, correction check, mid-task note and reply examples on the owner's prompts; solo-watch after a run of solo calls; the gate picker's next unanswered gate (core/scripts/gates.py) at session start and on the owner's prompts, never to subagents; the brain pull (fast-forward from origin only, skipped with one line when dirty, diverged, without an origin remote or offline; left to the brain's own startup hook, core/scripts/startup.py, in a session at the brain root), top recurring rules and the brain's commits at session start; a re-read note when a file changed under an Edit.",
+  "author": { "name": "guyproductmanagement-lab" },
+  "license": "MIT",
+  "keywords": ["pm-brain", "rules", "context", "agents", "mod"],
+  "types": "./types/index.d.ts"
+}

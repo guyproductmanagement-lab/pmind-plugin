@@ -1,0 +1,210 @@
+import type { Register, EngineInterface } from 'claude-code'
+import { fixCommand, contextLine, warnings, setupWarning, scratchRmWarning, scratchRoot, RULES, TAILSCALE_APP, type Facts } from './rules'
+import { checkRule, loadOrHint, section, type BrainConfig } from './shared/brain-config'
+import { fire, type FireAnswer } from './shared/fires'
+
+// command-fixes: rewrites known-bad Bash commands before they run, so the
+// model does not hit the same shell error and retry. The rewrite table is in
+// rules.ts. A rewrite adds one line of model-visible context after the
+// result; the person sees nothing else. Any failure runs the call unchanged.
+//
+// brain.config.json (optional: with none, every shell rewrite still runs):
+//   owner.name            who every rm prompt asks, in the scratch-rm note
+//   browser.macApp        the Mac app a bare `open <page>` goes to (mac-open-browser); unset: off
+//   checks.<rule>.rule    the rule a fix or note names; every fix and note logs one fire with it
+
+const NO_FACTS: Facts = {
+  isDarwin: false,
+  isWindows: false,
+  isZsh: false,
+  hasPython: true,
+  hasPython3: false,
+  isBsdSed: false,
+  hasTailscaleCli: true,
+  hasTailscaleApp: false,
+}
+
+// One probe in the user's own shell, so PATH and aliases match the Bash tool.
+const PROBE = [
+  'printf "CF_OS=%s\\n" "$(uname -s 2>/dev/null)"',
+  'command -v python >/dev/null 2>&1 && echo CF_PY=1',
+  'command -v python3 >/dev/null 2>&1 && echo CF_PY3=1',
+  'command -v tailscale >/dev/null 2>&1 && echo CF_TS=1',
+  `test -x '${TAILSCALE_APP}' && echo CF_TSAPP=1`,
+  'sed --version >/dev/null 2>&1 || echo CF_BSDSED=1',
+  'true',
+].join('; ')
+
+export const parseProbe = (stdout: string, shell: string | undefined): Facts => {
+  const has = (k: string) => new RegExp(`^${k}=1\\s*$`, 'm').test(stdout)
+  const isDarwin = /^CF_OS=Darwin\s*$/m.test(stdout)
+  return {
+    isDarwin,
+    isWindows: /^CF_OS=(MINGW|MSYS|CYGWIN)/m.test(stdout),
+    isZsh: typeof shell === 'string' && /\/zsh$/.test(shell),
+    hasPython: has('CF_PY'),
+    hasPython3: has('CF_PY3'),
+    isBsdSed: isDarwin && has('CF_BSDSED'),
+    hasTailscaleCli: has('CF_TS'),
+    hasTailscaleApp: has('CF_TSAPP'),
+  }
+}
+
+let facts: Promise<Facts> | undefined
+
+// The host OS, read without a shell: the PowerShell tool and an empty SHELL
+// give no POSIX shell to probe, but the Windows rules (| clip) still apply.
+const hostPlatform = (): string | undefined =>
+  (globalThis as { process?: { platform?: string } }).process?.platform
+let platformOverride: string | undefined
+
+const probe = async ($: EngineInterface): Promise<Facts> => {
+  // process.platform, or OS=Windows_NT from the engine env (the mod sandbox may hide process).
+  let win = (platformOverride ?? hostPlatform()) === 'win32'
+  try {
+    win ||= (await $.env.get('OS')) === 'Windows_NT'
+  } catch {}
+  const isWin32 = () => win
+  const fallback: Facts = isWin32() ? { ...NO_FACTS, isWindows: true } : NO_FACTS
+  try {
+    const shell = await $.env.get('SHELL')
+    if (shell === undefined || !shell.startsWith('/')) return fallback
+    const { stdout } = await $.process.run([shell, '-i', '-c', PROBE], { timeoutMs: 15_000 })
+    const home = await $.env.get('HOME').catch(() => undefined)
+    const f = { ...parseProbe(stdout, shell), ...(home && home.startsWith('/') ? { home: home.replace(/\/$/, '') } : {}) }
+    return isWin32() ? { ...f, isWindows: true } : f
+  } catch {
+    return fallback
+  }
+}
+
+const getFacts = ($: EngineInterface): Promise<Facts> => {
+  facts ??= probe($)
+  return facts
+}
+
+/** For tests: forget the probed facts, and optionally pretend the host is `platform`. */
+export const resetFacts = (platform?: string) => {
+  facts = undefined
+  platformOverride = platform
+}
+
+// The permission mode per loop ('main' or a subagent's id). tool.call carries
+// none, so it is read off the classic events that do (permission_mode).
+const modes = new Map<string, string>()
+const noteMode = (e: { permission_mode?: string; agent_id?: string }) => {
+  if (typeof e.permission_mode === 'string' && e.permission_mode) modes.set(e.agent_id ?? 'main', e.permission_mode)
+}
+
+/** For tests: forget the tracked permission modes and the scratchpad seen. */
+export const resetModes = () => {
+  modes.clear()
+  seenScratch = undefined
+}
+
+// The last session scratchpad a Bash command named, so the scratch-rm note can inline the path
+// when the rm itself names none (./x.tmp.mjs).
+let seenScratch: string | undefined
+
+// In-place rewriting is safe only in a known mode that is not auto. Auto mode
+// reviews the call before any hook runs (tool.call is the outermost phase), so
+// a rewrite after it gets no verdict and the call is refused. Unknown counts as
+// auto: handing the fix back costs one retry in any mode, a rewrite in auto
+// costs a refused call and a retry.
+const mayRewrite = (agentId: string | undefined): boolean => {
+  const m = (agentId !== undefined ? modes.get(agentId) : undefined) ?? modes.get('main')
+  return m !== undefined && m !== 'auto'
+}
+
+// unroll-for-loop and inline-shell-var (and the [setup-prefix] note) exist only so allow rules can
+// match a plain command. Auto mode runs a command on its own review, not on allow rules, so there
+// the command runs as written. Other modes keep them.
+const isAuto = (agentId: string | undefined): boolean =>
+  ((agentId !== undefined ? modes.get(agentId) : undefined) ?? modes.get('main')) === 'auto'
+
+export const MOD = 'command-fixes'
+
+type Cfg = { config: BrainConfig | undefined; owner?: string; macOpenApp?: string }
+
+/** The config values this mod reads; none when there is no readable config. Never throws. */
+const readConfig = async ($: EngineInterface): Promise<Cfg> => {
+  try {
+    const l = await loadOrHint($, MOD)
+    if (l.config === undefined) return { config: undefined }
+    const name = section(l.config, 'owner').name
+    const app = section(l.config, 'browser').macApp
+    return {
+      config: l.config,
+      ...(typeof name === 'string' && name.trim() !== '' ? { owner: name.trim() } : {}),
+      ...(typeof app === 'string' && app.trim() !== '' ? { macOpenApp: app.trim() } : {}),
+    }
+  } catch {
+    return { config: undefined }
+  }
+}
+
+/** The check id a note ends with: `... [scratch-rm]` -> scratch-rm. */
+export const noteTag = (line: string): string | undefined => /\[([a-z0-9-]+)\]\s*$/.exec(line)?.[1]
+
+/** One fire per check: each rule a fix used, each note's tag. A failed log changes nothing. */
+const logFires = async ($: EngineInterface, config: BrainConfig | undefined, checks: string[], answer: FireAnswer): Promise<void> => {
+  for (const check of new Set(checks)) {
+    try {
+      await fire($, { mod: MOD, check, answer, rule: checkRule(config, check) })
+    } catch {
+      // never worth an error
+    }
+  }
+}
+
+export const register: Register = on => {
+  // Start the one shell probe at session start, so the first Bash call does not wait on an
+  // interactive zsh starting up (up to 15 s on a slow .zshrc).
+  on('classic.SessionStart', ($, e, next) => (noteMode(e), void getFacts($), next(e))).catch(($, e, next) => next(e))
+  on('classic.UserPromptSubmit', ($, e, next) => (noteMode(e), next(e))).catch(($, e, next) => next(e))
+  on('classic.SubagentStart', ($, e, next) => (noteMode(e), next(e))).catch(($, e, next) => next(e))
+  on('classic.PostToolUse', ($, e, next) => (noteMode(e), next(e))).catch(($, e, next) => next(e))
+  on('classic.PostToolUseFailure', ($, e, next) => (noteMode(e), next(e))).catch(($, e, next) => next(e))
+  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+    if (e.tool !== 'Bash' || typeof e.command !== 'string') return next(e)
+    let fixed: ReturnType<typeof fixCommand>
+    let warns: string[] = []
+    let f: Facts
+    let cfg: Cfg = { config: undefined }
+    try {
+      cfg = await readConfig($)
+      f = await getFacts($)
+      if (cfg.macOpenApp !== undefined) f = { ...f, macOpenApp: cfg.macOpenApp }
+      const auto = isAuto(e.agentId)
+      // RULES.slice() is not RULES, so fixCommand skips the setup rewrites (inlineSetup).
+      fixed = auto ? fixCommand(e.command, f, RULES.slice()) : fixCommand(e.command, f)
+      warns = warnings(e.command)
+      const inlined = fixed.changes.some(c => c.rule === 'inline-shell-var' || c.rule === 'unroll-for-loop')
+      const setup = inlined || auto ? undefined : setupWarning(e.command)
+      if (setup !== undefined) warns.push(setup)
+      seenScratch = scratchRoot(e.command) ?? seenScratch
+      const scratch = scratchRmWarning(e.command, f.home, seenScratch, cfg.owner, checkRule(cfg.config, 'scratch-rm'))
+      if (scratch !== undefined) warns.push(scratch)
+    } catch {
+      return next(e)
+    }
+    if (fixed.changes.length === 0 && warns.length === 0) return next(e)
+    // Auto mode (or a mode not yet seen): a rewrite after auto mode's review gets
+    // no verdict and the call is refused. Hand the fixed command back instead, so
+    // the model sends it and auto mode reviews that.
+    const ruleIds = fixed.changes.map(c => c.rule)
+    const noteIds = warns.map(noteTag).filter((x): x is string => x !== undefined)
+    if (fixed.changes.length && !mayRewrite(e.agentId)) {
+      await logFires($, cfg.config, ruleIds, 'block')
+      return {
+        deny: `command-fixes: not run. Send exactly this command instead, nothing else changed: ${fixed.command} [${[...new Set(fixed.changes.map(c => c.rule))].join(', ')}]`,
+      }
+    }
+    await logFires($, cfg.config, ruleIds, 'allow')
+    await logFires($, cfg.config, noteIds, 'warn')
+    const r = await next(fixed.changes.length ? { ...e, command: fixed.command } : e)
+    if (r.deny !== undefined) return r
+    const lines = [...(fixed.changes.length ? [contextLine(fixed.changes)] : []), ...warns]
+    return { ...r, context: [...(r.context ?? []), ...lines] }
+  }).catch(($, e, next) => next(e))
+}
