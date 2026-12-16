@@ -174,6 +174,44 @@ class UnbumpedTest(unittest.TestCase):
         self.assertEqual(code, mv.FAIL, out)
         self.assertIn("a: version not comparable", out)
 
+    def move_a(self, version=None, edit=False):
+        """Move mod a from core/mods/a to core/mods/x/a in the working tree, as a folder move would."""
+        old, new = self.brain / "core" / "mods" / "a", self.brain / "core" / "mods" / "x" / "a"
+        new.parent.mkdir(parents=True)
+        old.rename(new)
+        ModVersionsTest.write(self, ".claude-plugin/marketplace.json", {
+            "name": "market", "plugins": [{"name": "a", "source": "./core/mods/x/a"}, {"name": "b", "source": "./core/mods/b"}]})
+        if version:
+            ModVersionsTest.write(self, "core/mods/x/a/.claude-plugin/plugin.json", {"name": "a", "version": version})
+        if edit:
+            (new / "hook.ts").write_text("y\n", encoding="utf-8")
+
+    def test_moved_mod_with_lowered_version_fails(self):
+        self.move_a(version="0.9.0")
+        code, out = self.run_it()
+        self.assertEqual(code, mv.FAIL, out)
+        self.assertIn("a: LOWERED 1.0.0 -> 0.9.0", out)
+        self.assertNotIn("new (", out)
+
+    def test_moved_mod_changed_without_bump_fails(self):
+        self.move_a(edit=True)
+        code, out = self.run_it()
+        self.assertEqual(code, mv.FAIL, out)
+        self.assertIn("a: CHANGED, no version bump", out)
+        self.assertIn("first core/mods/x/a/hook.ts", out)
+
+    def test_moved_mod_same_files_is_unchanged(self):
+        self.move_a()
+        code, out = self.run_it()
+        self.assertEqual(code, mv.PASS, out)
+        self.assertIn("a: unchanged (moved from core/mods/a)", out)
+
+    def test_moved_mod_bumped_passes(self):
+        self.move_a(version="1.1.0", edit=True)
+        code, out = self.run_it()
+        self.assertEqual(code, mv.PASS, out)
+        self.assertIn("a: bumped 1.0.0 -> 1.1.0 (moved from core/mods/a)", out)
+
     def test_version_key(self):
         self.assertEqual(mv.version_key("1.2.3"), (1, 2, 3))
         self.assertEqual(mv.version_key("1.2.0-beta+7"), (1, 2))

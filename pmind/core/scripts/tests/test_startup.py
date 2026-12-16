@@ -317,6 +317,19 @@ class StartupTest(unittest.TestCase):
         self.assertIn("origin: pulled 1 commit from origin/main", out)
         self.assertTrue((b.root / "knowledge" / "a.md").is_file())
 
+    def test_local_commits_not_on_origin_are_named(self):
+        b = self.brain()
+        b.remote_clone("origin", bare=True)
+        b.git("fetch", "-q", "origin")
+        out = b.run()[1]
+        self.assertNotIn("not on origin/main", out)
+        (b.root / "INDEX.md").write_text("# Index\nlocal only\n")
+        b.commit("Local only")
+        (b.root / "INDEX.md").write_text("# Index\nlocal only 2\n")
+        b.commit("Local only 2")
+        out = b.run()[1]
+        self.assertIn("origin: 2 local commits not on origin/main (a push failed or none ran)", out)
+
     def test_git_missing_is_one_line_and_the_rest_runs(self):
         b = self.brain(git=False)
         code, out, _ = b.run(path=str(pathlib.Path(sys.executable).parent))

@@ -9,6 +9,7 @@ pmind plugin's /pmind:deploy (docs/install.md), not from this script.
                                                    ~/.claude, write a short ~/.claude/skills/<name>/SKILL.md
                                                    stub per brain skill (name, description, one line that
                                                    points at <brain>/core/skills/<name>/SKILL.md, lessons in
+                                                   the Skill rules row's Lessons file, else
                                                    <brain>/core/skills/<name>/lessons.md), write
                                                    ~/.claude/pm-brain-root, and record each in
                                                    ~/.claude/pm-brain-installs.json. Asks first: with
@@ -249,13 +250,13 @@ def claude_sources(brain):
 def brain_stub_text(skill_dir):
     """The ~/.claude stub for a brain skill: its name and description, and a pointer at the brain
     copy, so the skill's relative links resolve and its lessons stay in the brain."""
-    brain = skill_dir.parent.parent
+    brain = skill_dir.parents[2]  # <brain>/core/skills/<name>: the config files sit at <brain>
     fm = front_matter((skill_dir / "SKILL.md").read_text("utf-8"))[0]
     name = fm.get("name") or skill_dir.name
-    lessons = (skill_dir / "lessons.md").resolve().as_posix()
+    named = [(brain / p).resolve().as_posix() for p in skill_lessons(brain).get(skill_dir.name, [])]
+    line = lessons_line(named, (skill_dir / "lessons.md").resolve().as_posix())
     return stub_text(skill_dir, skill_dir.name, fm.get("description", ""),
-                     skill_triggers(brain).get(name, []),
-                     extra=f"Log lessons in `{lessons}`, never next to this stub.\n")
+                     skill_triggers(brain).get(name, []), extra=line + "\n")
 
 
 def hash_of(path, kind):
@@ -566,6 +567,11 @@ def front_matter(text):
 
 def section_rows(text, heading):
     """Body rows of the first table under '## <heading>', as lists of cell strings."""
+    return section_table(text, heading)[1]
+
+
+def section_table(text, heading):
+    """(header cells, body rows) of the first table under '## <heading>'; ([], []) when none."""
     rows, inside_section = [], False
     for line in text.replace("\r\n", "\n").split("\n"):
         if line.startswith("#"):
@@ -577,7 +583,42 @@ def section_rows(text, heading):
         if all(set(c) <= set("-: ") for c in cells):
             continue
         rows.append(cells)
-    return rows[1:] if rows else []  # drop the header row
+    return (rows[0], rows[1:]) if rows else ([], [])
+
+
+def skill_lessons(brain):
+    """{skill: [lessons file, ...]} (paths relative to the brain) from the Lessons file cells of
+    § Skill rules in COMPANY.md, then PERSONAL.md (core/skills/_learn.md § Where a skill's files
+    live). Blank, <...> and none cells are left out: the skill's own lessons.md applies."""
+    out = {}
+    for options in TRIGGER_FILES:
+        f = next((brain / o for o in options if (brain / o).is_file()), None)
+        if f is None:
+            continue
+        header, rows = section_table(f.read_text("utf-8"), "Skill rules")
+        low = [h.lower() for h in header]
+        if "lessons file" not in low:
+            continue
+        col = low.index("lessons file")
+        for cells in rows:
+            if len(cells) <= col or not cells[0] or cells[0].startswith("<"):
+                continue
+            tick = re.search(r"`([^`]+)`", cells[col])
+            path = (tick.group(1) if tick else cells[col]).strip()
+            if not path or path.lower() == "none" or path.startswith("<"):
+                continue
+            skill = cells[0].strip("`")
+            if path not in out.get(skill, []):
+                out.setdefault(skill, []).append(path)
+    return out
+
+
+def lessons_line(names, default):
+    """The stub's lessons sentence: one file, or the files per kind."""
+    files = names or [default]
+    where = (f"`{files[0]}`" if len(files) == 1 else
+             "the file its Skill rules row names for the kind it runs (" + ", ".join(f"`{f}`" for f in files) + ")")
+    return f"Log lessons in {where}, never next to this stub."
 
 
 def skill_triggers(brain):

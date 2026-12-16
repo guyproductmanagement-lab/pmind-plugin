@@ -30,6 +30,8 @@ Act and tell.
 <!-- owner reviewed (default): no ticket or project is done until the owner says they reviewed it, whatever its status says. status: done when the ticket tool says so. Either way the brain gives the status and says whether the owner reviewed it. -->
 - Estimate first for work over: 0
 <!-- 0 (default): off. Or a length, e.g. 1 hour: work that looks longer than this gets a time estimate, the owner's own steps included, before it starts. -->
+- Self-test after edits: yes
+<!-- yes (default): after editing a skill, script or rule, run bash core/scripts/selftest.sh and name its result. on failure only: run it only after something fails. -->
 - Audit fixes: wait for my answers
 <!-- wait for my answers (default): an audit lists what it found and the owner answers it in one batch (the brain-audit skill). fix as found: every defect found is fixed in the same run, and the reply lists what changed. -->
 

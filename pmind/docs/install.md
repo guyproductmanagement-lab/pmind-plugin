@@ -94,6 +94,7 @@ The hook runs `.claude/hooks/startup.sh`, which starts `startup.py` with the fir
 - `/load full`: also the upkeep steps, each only when its setting is on or its check finds something broken: the rules check, learning from silent edits, the done-log build, later gates, mod versions
 - Turn startup off for one machine: put `{"env": {"PM_BRAIN_STARTUP": "off"}}` in `.claude/settings.local.json` (git ignores it); the hook then prints nothing, and `/load` still loads on demand
 - A session started in the home folder or a brain subfolder does not run the hook, so the brain is not pulled there; run `/load` to pull and load it
+- Such a session also skips the provenance hook on brain writes. To run it there, add a PostToolUse hook to `~/.claude/settings.json` with matcher `Write|Edit|MultiEdit` and command `bash "<brain>/.claude/hooks/validate_brain_file_home.sh"`. It finds the brain from its own location, checks only that brain's `knowledge/` and `decisions/` files, and skips when the session's folder is the brain
 
 ## Machine sync
 

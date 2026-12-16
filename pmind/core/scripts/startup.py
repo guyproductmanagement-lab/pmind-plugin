@@ -183,6 +183,9 @@ def pull_origin(brain, offline, fetches=None):
     except ValueError:
         return f"origin: not pulled, {target} not found"
     if behind == 0:
+        if ahead:  # a push that failed (an auto-push hook hides its errors) or never ran
+            return (f"origin: {ahead} local commit{'s' if ahead != 1 else ''} not on {target} (a push failed "
+                    f"or none ran); tell the owner, push only as their commit rules say")
         return None
     if ahead:
         return (f"origin: diverged from {target} ({ahead} ahead, {behind} behind); show the owner "

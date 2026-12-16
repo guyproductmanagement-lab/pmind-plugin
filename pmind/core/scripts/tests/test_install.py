@@ -136,6 +136,19 @@ class ClaudeHomeTest(unittest.TestCase):
         self.assertIn(f"Log lessons in `{src}/lessons.md`", text)
         self.assertLess(len(text.splitlines()), 10)
 
+    def test_stub_names_the_lessons_file_of_the_skill_rules_row(self):
+        write(self.brain / "personal/PERSONAL.md",
+              "# Personal\n\n## Skill rules\n\n| Skill | Kind | Rules folder | Checks file | Run log | Lessons file |\n"
+              "| --- | --- | --- | --- | --- | --- |\n| notes | none | none | | | `personal/lessons/notes.md` |\n"
+              "\n## Skill triggers\n\n| Skill | Extra trigger words |\n| --- | --- |\n| notes | \"jot this\" |\n")
+        self.home_install()
+        text = read(self.claude / "skills/notes/SKILL.md")
+        self.assertIn('"jot this"', text)  # the config files are read from the brain root, not core/
+        want = (self.brain / "personal/lessons/notes.md").resolve().as_posix()
+        self.assertIn(f"Log lessons in `{want}`, never next to this stub.", text)
+        stress = read(self.claude / "skills/stress/SKILL.md")
+        self.assertIn((self.brain / "core/skills/stress").resolve().as_posix() + "/lessons.md", stress)
+
     def test_brain_skill_change_updates_its_stub(self):
         self.home_install()
         write(self.brain / "core/skills/notes/SKILL.md", "---\nname: notes\ndescription: Take better notes.\n---\n")

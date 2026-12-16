@@ -68,6 +68,29 @@ class SkillStubsTest(unittest.TestCase):
         self.assertTrue(mine.is_file())
         self.assertEqual(self.run_it("--check")[0], 0)
 
+    def test_lessons_file_comes_from_the_skill_rules_row(self):
+        rules = ("## Skill rules\n\n| Skill | Kind | Rules folder | Checks file | Run log | Lessons file |\n"
+                 "| --- | --- | --- | --- | --- | --- |\n{rows}\n## Next\n")
+        (self.root / "company").mkdir()
+        (self.root / "personal").mkdir()
+        (self.root / "company" / "COMPANY.md").write_text(
+            "# Company\n\n" + rules.format(rows="| <skill> | <kind / none> | <folder / none> | | | <path / blank> |\n"
+                                           "| beta | none | none | | | none |"), encoding="utf-8")
+        (self.root / "personal" / "PERSONAL.md").write_text(
+            "# Personal\n\n" + rules.format(rows="| alpha | none | `personal/rules/a.md` | | | `personal/lessons/alpha.md` |"),
+            encoding="utf-8")
+        self.run_it()
+        alpha = (self.root / ".claude/skills/alpha/SKILL.md").read_text("utf-8")
+        self.assertIn("Log lessons in `personal/lessons/alpha.md`, never next to this stub.", alpha)
+        self.assertNotIn("core/skills/alpha/lessons.md", alpha)
+        beta = (self.root / ".claude/skills/beta/SKILL.md").read_text("utf-8")
+        self.assertIn("Log lessons in `core/skills/beta/lessons.md`", beta)  # none, blank, <...>: the default
+        self.assertEqual(self.run_it("--check")[0], 0)
+        (self.root / "personal" / "PERSONAL.md").write_text("# Personal\n", encoding="utf-8")
+        code, out = self.run_it("--check")
+        self.assertEqual(code, 1, out)  # the row went away: the stub is stale
+        self.assertIn("update  .claude/skills/alpha/SKILL.md", out)
+
     def test_the_engine_stubs_are_current(self):
         r = subprocess.run([sys.executable, str(ENGINE / "core" / "scripts" / "skill_stubs.py"), "--check"],
                            capture_output=True, text=True, encoding="utf-8")

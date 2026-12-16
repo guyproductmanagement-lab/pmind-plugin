@@ -219,7 +219,7 @@ Every stored claim is one of five kinds: something seen and checkable, a reading
 - Work that lives only in the brain is a draft: the report's first line names its path and says the real file or system is untouched
 - A number going to leadership passes [`core/rules/metric-definition-lock.md`](./core/rules/metric-definition-lock.md) first
 - Done per PERSONAL.md § Autonomy setting, Done means (default owner reviewed: no ticket or project is done until the owner says they reviewed it, whatever its status says); either way, give the status and say whether the owner has reviewed it
-- After editing a skill, script or rule: run `bash core/scripts/selftest.sh` and name its result
+- After editing a skill, script or rule: PERSONAL.md § Autonomy setting, the `Self-test after edits:` row. `yes` (default, or no row): run `bash core/scripts/selftest.sh` and name its result. `on failure only`: run it only after something fails
 - Writes under `knowledge/` and `decisions/` run the provenance hook (`.claude/hooks/validate_brain_file.py`): fix its block in the same turn. Claude Code runs it after each write; any other agent pipes `{"tool_input": {"file_path": "<file>"}}` into it after writing
 
 ## User patterns and tensions

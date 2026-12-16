@@ -5,7 +5,7 @@ Versions, newest first. Before `git pull --no-rebase upstream main`, read the en
 ## Unreleased
 
 - New settings rows and changed defaults:
-  - About 28 new rows in `personal/PERSONAL.md`, `company/COMPANY.md`, `company/data.md` and `company/deck.md` (among them People metrics, Counts as started, Estimate first for work over, Stuck-query check every, Words I always use, Big answers with 3+ points, Run costs in replies, Agent commits, Calls per question, Applied edits), and a new `artifact-publish` row in `company/checks.json`. A merge never touches these owner files: a missing row takes its default, so copy a row from upstream by hand to change it
+  - About 28 new rows in `personal/PERSONAL.md`, `company/COMPANY.md`, `company/data.md` and `company/deck.md` (among them People metrics, Counts as started, Estimate first for work over, Stuck-query check every, Words I always use, Big answers with 3+ points, Run costs in replies, Agent commits, Calls per question, Applied edits, Self-test after edits), and a new `artifact-publish` row in `company/checks.json`. A merge never touches these owner files: a missing row takes its default, so copy a row from upstream by hand to change it
   - Estimate first for work over and Stuck-query check every now default to `0` (off). A brain copied from the old template keeps `1 hour` and `10 minutes` until you change them
   - Agents in `.claude/agents/` now use `model: inherit`, the session's model
   - Context mod 0.3.0: a publish check asks before a first publish or a sharing change of a page outside the chat; a republish of the same page does not ask
