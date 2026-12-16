@@ -5,7 +5,7 @@ floor: config
 review_from: 400
 stress: deck
 facts: warn
-slides: 4-5
+slides: config
 checks_off: []
 ---
 
@@ -13,7 +13,7 @@ checks_off: []
 
 A meeting deck, drafted as markdown before it goes to the slides tool: one `## ` heading per slide. `core/scripts/ship.py` reads the front matter above.
 
-- Slide count 4 to 5 (`slides`); outside it is a warn
+- Slide count `config`: config `deck.slides`, from company/deck.md § Deck look, the `Slide count for a meeting deck:` row; outside it is a warn, and none (default) checks nothing
 - No word cap on a slide line
 - Floor `config`: config `writing.floorPercent`
 - Stress kind `deck`: the stress skill is the review

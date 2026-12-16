@@ -21,7 +21,6 @@ Fill `personal/PERSONAL.md` § Machine sync. `none` or a missing row turns it of
 - Pull script: the script that pulls the sync repo and reports each repo it keeps, or `none`
 - Jobs file: its path, or `none`
 - How the brain tells the machines apart: for example a folder that exists on one machine only
-- Code staging root and coding agent command: only for skills that build code on one machine
 
 ## At startup
 

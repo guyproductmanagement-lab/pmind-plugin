@@ -1,6 +1,6 @@
 // The gate's checks on a real config: on or off, the keys each misses, its rule home.
 //
-//   node mods/gate/tests/status.mjs <brain.config.json> [--json]
+//   node core/mods/gate/tests/status.mjs <brain.config.json> [--json]
 //
 // Exits 1 when a check is off. Plain JavaScript, not a *.test.ts file: `claude plugin test` and
 // validate never load it. Node 24 or newer loads hooks/status.ts as is (it has no runtime import).
@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const file = process.argv[2]
 if (!file) {
-  console.error('usage: node mods/gate/tests/status.mjs <brain.config.json> [--json]')
+  console.error('usage: node core/mods/gate/tests/status.mjs <brain.config.json> [--json]')
   process.exit(2)
 }
 const config = JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -24,4 +24,4 @@ else {
   const homeless = rows.filter(r => !r.rule)
   console.log(`\n${rows.length} gate checks: ${rows.length - off.length} on, ${off.length} off; ${rows.length - homeless.length} with a rule home in config, ${homeless.length} without`)
 }
-process.exit(rows.some(r => !r.on) ? 1 : 0)
+process.exitCode = rows.some(r => !r.on) ? 1 : 0

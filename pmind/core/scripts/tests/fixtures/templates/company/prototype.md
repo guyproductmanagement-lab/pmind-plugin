@@ -37,7 +37,7 @@ Read only when the company keeps more than one base. One base: leave the table b
 | <e.g. change a real product page> | <base name> | <local path> | <branch> | <port> | <machines> | <file / none> |
 
 - Default base when the ask names none: <base name>
-- Two machines share a base (optional, core/skills/prototype/SKILL.md § Advanced): <yes, which machines / no>
+- Two machines share a base (optional, core/skills/prototype/briefs.md § Advanced): <yes, which machines / no>
 - Sync before each build: <command that pulls the other machine's commits / none>
 - Sync after each build commit: <command that pushes so the other machine can pull / none>
 - What the sync leaves out or scrubs: <folders, file patterns, secret shapes / none>
@@ -60,7 +60,7 @@ Read only when the company keeps more than one base. One base: leave the table b
 - Demo build: <command>
 - Serve locally: <command>, base port <port>; build agents use free ports <range>
 - Page checks: headless browser only (<tool, e.g. Playwright / none>); never open a visible browser. None: the owner opens the page and the report says so
-- Machine limits (optional, § Advanced): <CPU or memory cap, how to hold it / none>
+- Machine limits (optional, core/skills/prototype/briefs.md § Advanced): <CPU or memory cap, how to hold it / none>
 - Commands known to fail and safe to ignore: <list / none>
 
 ## Publish
@@ -102,7 +102,7 @@ Check these before fan-out so build agents never stop on a prompt.
 
 ## Opening
 
-Read when the owner asks to see a prototype.
+Read when the owner asks to see a prototype. Opening after a build follows PERSONAL.md § Browser, the `Open pages after a build:` row.
 
 - Compare first: <command that shows the published commit>; <command that shows the base commit and local changes>
 - Same: open <live URL> with the item's flag on (<how>); no local build

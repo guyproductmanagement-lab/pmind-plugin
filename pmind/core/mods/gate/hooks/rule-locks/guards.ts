@@ -1,5 +1,6 @@
 import { parse, resolve, under, unwrap, type Simple } from '../shared/shell'
 import { brainName, owner, owners, quoteNote, ruleNote, selfRoots as dataSelfRoots, engReadOnly } from '../data'
+import { escapeRx } from '../shared/checks'
 
 // Pure checks, no engine calls. Every function here takes any input and never
 // throws: what it cannot read yields no hit.
@@ -676,7 +677,7 @@ const SHA = /\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b/
 
 /** A brain .md under knowledge/, decisions/ or drafts/, any clone or worktree. */
 export const citeDoc = (path: string): boolean => {
-  const n = brainName().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const n = escapeRx(brainName())
   return n !== '' && new RegExp(String.raw`/${n}/(?:\.claude/worktrees/[^/]+/)?(?:knowledge|decisions|drafts)/.+\.md$`, 'i').test(path)
 }
 

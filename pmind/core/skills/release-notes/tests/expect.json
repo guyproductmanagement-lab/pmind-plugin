@@ -9,5 +9,15 @@
     "Step 5",
     "Step 6",
     "Launch watch"
-  ]
+  ],
+  "files": [
+    "launch-watch.md"
+  ],
+  "file_sections": {
+    "launch-watch.md": [
+      "W1",
+      "W2",
+      "W3"
+    ]
+  }
 }

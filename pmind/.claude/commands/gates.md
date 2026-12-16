@@ -35,4 +35,4 @@ Brain root: see [`load.md`](./load.md). Python: `python3` on Mac and Linux, `py 
 
 ## Learn and improve
 
-Lessons: `<brain>/.claude/commands/lessons/gates.md`. Loop: [`core/skills/_learn.md`](../../core/skills/_learn.md).
+Lessons: the lessons file in this command's Skill rules row (COMPANY.md or PERSONAL.md § Skill rules), else `<brain>/.claude/commands/lessons/gates.md`. Loop: [`core/skills/_learn.md`](../../core/skills/_learn.md).

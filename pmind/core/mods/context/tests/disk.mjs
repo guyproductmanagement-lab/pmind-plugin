@@ -4,7 +4,7 @@
 // a `$` whose fs, env and process are the machine's. HOME and USERPROFILE point at a temp folder
 // the caller makes, so nothing reads or writes a real home.
 //
-//   node mods/context/tests/disk.mjs --config <brain.config.json> [--scratch <dir>]   the fixture per rules folder
+//   node core/mods/context/tests/disk.mjs --config <brain.config.json> [--scratch <dir>]   the fixture per rules folder
 //
 // Plain JavaScript, not a *.test.ts file: `claude plugin test` and validate never load it.
 import { registerHooks } from 'node:module'
@@ -258,10 +258,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const results = await folderFixture(config, scratch)
   for (const r of results) console.log(`${r.ok ? 'PASS' : 'FAIL'} ${r.folder}: ${r.detail}`)
   const failed = results.filter(r => !r.ok)
-  if (!results.length) {
-    console.log('loader: no rules folders under the rules roots')
-    process.exit(0)
-  }
-  console.log(failed.length ? `loader: ${failed.length} of ${results.length} rules folders never load` : `loader: all ${results.length} rules folders load`)
-  process.exit(failed.length ? 1 : 0)
+  if (!results.length) console.log('loader: no rules folders under the rules roots')
+  else console.log(failed.length ? `loader: ${failed.length} of ${results.length} rules folders never load` : `loader: all ${results.length} rules folders load`)
+  process.exitCode = failed.length ? 1 : 0
 }

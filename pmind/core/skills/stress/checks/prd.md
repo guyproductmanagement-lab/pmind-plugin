@@ -1,6 +1,6 @@
 # PRD stress checks
 
-What the team says product must hand them before they can start, plus the owner's template rules. Read by the `stress` skill, type prd; the only place these checks live.
+Starter checks for what a team needs from product before it can start, plus the rules of the PRD template. Retros and the owner's corrections add to them or replace them. Read by the `stress` skill, type prd; the only place these checks live.
 
 Sources of checks: engineering retros (transcripts only, never summaries) and the owner's corrections. Each check names its source and date.
 
@@ -8,7 +8,7 @@ Last retro read: <YYYY-MM-DD, or none>
 
 ## Reader checks
 
-Ordered by how many sources raise it. A point repeated in a later retro moves its check up.
+Starter order, not yet ranked by sources. Once retros are read, order by how many sources raise each check; a point repeated in a later retro moves its check up.
 
 1. Product first: purpose and goal come before technical detail; Success criteria are present
    Source: starter check
@@ -44,7 +44,7 @@ Desired outcome
 User story
 - T5. The specific case (customer, rule, what happens) lives here, only from a case on record (the owner's words, a customer ask, a meeting). No real case: drop the section
 - T6. Name the customer only when the deal drives the project; otherwise "A customer"
-- T7. No "As a ..." persona; steps from the trigger to the result, one line per step, each tracing to a source
+- T7. User story in the form PERSONAL.md § Writing taste row "User story" sets (default: steps from the trigger to the result, one line per step, each tracing to a source; or "As a ...")
 
 Why
 - T8. What set the project off: who asked, what broke, the evidence
@@ -62,20 +62,20 @@ What and How
 
 Success criteria and metric
 - T18. Plain lines, each true for the customer when done; no labels, no read-from lines
-- T19. Success metric is a count of something per period ("Number of <thing> per <period>, across all customers"), defined per [`core/rules/metric-definition-lock.md`](../../../rules/metric-definition-lock.md)
+- T19. Success metric is one metric with its period (a count, rate or time), defined per [`core/rules/metric-definition-lock.md`](../../../rules/metric-definition-lock.md); the count form is the template's example
 
 Open questions
 - T20. Engineering or product questions only, never manpower or who owns what; no ticket ids, names, dates or guessed answers
 
 Milestones
 - T21. No milestones unless clearly relevant; never add or rename milestones the owner did not give
-- T22. Real research is M1; build milestones carry no research bullets
-- T23. Milestones trace to a source, ordered by what must exist first, named "M1: <outcome>"
+- T22. Research, when there is any, is its own milestone, not bullets inside a build milestone. Research is only what has to be found out or proved (vendor behavior, feasibility, a proof of concept); data mapping, dedupe, or reading a field or the code is build work.
+- T23. Milestones trace to a source, ordered by what must exist first, named in the COMPANY.md § Ticket defaults Milestone names style (default "M1: <outcome>")
 - T24. A few lines each, only what is sure; no competitor or customer names
 
 Every line
 - T25. Every line is on the path to the outcome: does the outcome fail without it? If not, cut it
-- T26. A fix to one PRD in a set applies to its siblings the same day
+- T26. A fix to one PRD in a set is listed for its sibling PRDs in the report
 - T27. Lines the owner edited in the ticket tool are frozen; build around them
 
 ## Fact checks
@@ -86,7 +86,7 @@ Run by the fact agent on every line. Each names the source that would prove the 
    Source: starter check
 2. Numbers traced: each count, percentage or size traces to a saved pull, a KPI file or a cited source with its date; a number with no source is cut
    Source: starter check
-3. Existing capability true: what the Why section says we have today, and what it misses, matches the product terms file and the code or live product
+3. Existing capability true: what the Why section says we have today, and what it misses, matches the product terms file and the code or live product. A done ticket does not prove a capability ships: when the owner or the account owner says it does not exist, their word wins and it is a new build.
    Source: starter check
 4. Decisions current: each decided line matches the newest decision in `decisions/` or the owner's later word; a superseded decision fails
    Source: starter check

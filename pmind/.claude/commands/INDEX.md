@@ -10,18 +10,15 @@
 | [`/ingest`](./ingest.md) | Any new input: call, meeting, doc, chat thread or note. Copies it to `source/`, digests it, routes each point |
 | [`/prep`](./prep.md) | Ahead of a 1:1, a leadership review or any talk with a colleague: points to raise, questions, what to watch. Reads only |
 | [`/brief`](./brief.md) | Each morning, or from /load when PERSONAL.md § Cadence settings says Daily brief: on: what changed, what is due today, what needs a reply, one line each with its link; a draft only, nothing sent |
-| [`/review`](./review.md) | Sweep, weekly or as PERSONAL.md § Cadence settings say: stale files and evidence, hypothesis and decision hygiene, cadence, promote and archive candidates |
+| [`/review`](./review.md) | Sweep, when the owner asks (PERSONAL.md § Cadence settings sets the due date it reports): stale files and evidence, hypothesis and decision hygiene, cadence, promote and archive candidates, shipped fixes |
 | [`/ideate`](./ideate.md) | You have a problem and want ways to solve it, each tied to evidence and held against the strategy |
-| [`/risk`](./risk.md) | Scan a feature or plan across the five kinds of risk; opens a stub for each risk no hypothesis covers (`discovery` § E) |
-| [`/hypothesize`](./hypothesize.md) | Open or refresh a feature's hypothesis file, before launch or from post-launch data (`discovery` § E) |
-| [`/decide`](./decide.md) | Log a decision from the evidence trail and ask for sign-off (`prioritize` § B) |
-| [`/plan`](./plan.md) | Someone hands you a goal: build the discovery plan for it, with hypotheses, tests and the points where you choose (`metrics` § B) |
+| [`/hypothesize`](./hypothesize.md) | Open or refresh a feature's hypothesis file, before launch or from post-launch data; or a five-area risk scan that stubs each risk no hypothesis covers (`discovery` § E) |
 | [`/gates`](./gates.md) | Show each gate's state (on, off, later); turn one on, off or later |
 | [`/connect`](./connect.md) | Connect your work tools one kind at a time (tickets, meeting recorder, session recorder, chat, docs, analytics...), test each read-only, record the picks in COMPANY.md § Work tools |
 | [`/tickets`](./tickets.md) | A PRD passed the stress test: split it into issues (epic and stories, project and issues, or labeled issues), shown as a draft, written to the ticket tool only on your yes |
 | [`/publish`](./publish.md) | A finished draft (a PRD that passed the stress test, a decision, a post-launch review) as a page in your docs tool (Notion, Confluence, Google Docs), only on your yes; the page link recorded back in the brain |
 
-Skills live in [`../../core/skills/`](../../core/skills/). Lessons for these commands live in [`lessons/`](./lessons/).
+Skills live in [`../../core/skills/`](../../core/skills/). Lessons for these commands go in the lessons file of the command's Skill rules row (COMPANY.md or PERSONAL.md), else `<brain>/.claude/commands/lessons/<name>.md`, made at the first lesson.
 
 ## Shared behaviour
 

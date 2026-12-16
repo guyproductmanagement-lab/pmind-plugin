@@ -4,19 +4,17 @@
 
 import type { ToolRec } from './reply'
 import { isCorrection, isMachinePrompt, isOwnerPrompt } from './shared/correction'
-import { ticketIdRx } from './shared/tickets'
 import { S, paramList, paramRx } from './settings'
 export { isCorrection, isMachinePrompt, isOwnerPrompt }
 
 // Every owner, team or tool word these checks read comes from its checks.json row's
 // params (./settings params); a check whose params are unset does not fire. own-label,
-// hedge-quote, agenda-minutes and tell-owner's reply half are pattern rows run by ./vocab.ts.
+// hedge-quote and agenda-minutes are pattern rows run by ./vocab.ts.
 
 export type HabitCheck =
-  | 'tell-owner' | 'loop-in' | 'personal-work' | 'agent-scope'
-  | 'typo-guess' | 'task-each' | 'memory-first' | 'proto-quiet' | 'pane-width' | 'stalled-polish' | 'deck-pdf'
-  | 'config-claim' | 'read-order' | 'flags-prod' | 'learning-first'
-  | 'gtm-count' | 'retro-sources'
+  | 'loop-in' | 'personal-work' | 'agent-scope'
+  | 'typo-guess' | 'task-each' | 'memory-first' | 'pane-width'
+  | 'config-claim' | 'read-order' | 'learning-first'
 
 export type HabitHit = { check: HabitCheck; quote: string; detail: string }
 export type HabitTurn = { prompt?: string; answer: string; tools: readonly ToolRec[] }
@@ -48,27 +46,12 @@ const writeText = (r: ToolRec): string =>
     .join('\n')
 const NEGATED = /\b(never|not|don'?t|do not|no need|instead of|rather than)\b/i
 const hit = (check: HabitCheck, quote = '', detail = ''): HabitHit => ({ check, quote, detail })
-const isSlackWrite = (tool: string): boolean =>
-  S.chatPrefix !== '' && tool.toLowerCase().startsWith(S.chatPrefix.toLowerCase()) && /(send|schedule|draft|create|update|add)/i.test(tool)
-const isGmailWrite = (tool: string): boolean => /^mcp__.*gmail.*__/i.test(tool) && /(send|draft|reply|forward)/i.test(tool)
 // A meeting-notes tool (Granola, Otter, Fireflies, Fathom, tl;dv).
 const isMeetingNotes = (r: ToolRec): boolean => /granola|otter|fireflies|fathom|tldv/i.test(r.tool)
 const isSlackRead = (r: ToolRec): boolean =>
   S.chatPrefix !== '' ? r.tool.toLowerCase().startsWith(S.chatPrefix.toLowerCase()) && /(search|read)/i.test(r.tool) : false
 const isTicketRead = (r: ToolRec): boolean =>
   S.ticketPrefix !== '' && r.tool.toLowerCase().startsWith(S.ticketPrefix.toLowerCase()) && /__(get|list)_/i.test(r.tool)
-
-// tell-owner: "tell <leader>" means the owner tells them; no chat or mail write that turn.
-// The reply half (a message drafted for them) is the tell-owner/reply pattern row. The ask: the
-// tell-owner row's params.tellAsk.
-export function findTellOwner(t: HabitTurn): HabitHit | undefined {
-  const rx = paramRx('tell-owner', 'tellAsk')
-  const m = rx?.exec(ask(t.prompt))
-  if (!m) return undefined
-  if (t.tools.some(r => isSlackWrite(r.tool) || isGmailWrite(r.tool))) return hit('tell-owner', m[0], 'tool')
-  return undefined
-}
-
 
 // loop-in: never add a teammate's sign-off as a step the owner did not ask for.
 const LOOP_IN =
@@ -171,54 +154,18 @@ export function findMemoryFirst(t: HabitTurn): HabitHit | undefined {
   return hit('memory-first', path(t.tools[mem]!).replace(/^.*\/memory\//, ''))
 }
 
-// proto-quiet: no plan, progress or merge narration in a round.
-export const PROTO_LINES = 6
-// A round: the prototype skill (any plugin prefix), or the proto-quiet row's params.publish command.
-const protoRound = (r: ToolRec): boolean =>
-  (r.tool === 'Skill' && /prototype-round|(?:^|:)prototype$/.test(str(r.input.skill))) ||
-  (isShell(r) && (paramRx('proto-quiet', 'publish')?.test(cmd(r)) ?? false) && !/--dry-run/.test(cmd(r)))
-
-export function findProtoQuiet(t: HabitTurn): HabitHit | undefined {
-  if (!t.tools.some(protoRound)) return undefined
-  const n = lines(stripFences(t.answer)).length
-  return n > PROTO_LINES ? hit('proto-quiet', '', String(n)) : undefined
-}
-
 // pane-width: "make the box smaller" changes its columns, not its rows.
 const SIZE = /\b(smaller|bigger|wider|narrower|larger)\b/i
 const PANE = /\b(box|pane|panel)\b/i
 const ROWS = /\b(rows?|items?|lines?|length|shorter|taller|fewer|more items)\b/i
+// A pane is drawn by a mod's hooks .tsx file (core/mods/<mod>/hooks/*.tsx), whichever mod holds it.
+const PANE_FILE = /mods\/[^/]+\/hooks\/(?:[^/]+\/)*[^/]+\.tsx$/
 
 export function findPaneWidth(t: HabitTurn): HabitHit | undefined {
   const p = ask(t.prompt)
   if (!SIZE.test(p) || !PANE.test(p) || ROWS.test(p)) return undefined
-  // The open items pane is core/mods/agents-pane/hooks/open-items.tsx.
-  const r = t.tools.find(x => isWrite(x) && /mods\/agents-pane\//.test(path(x)) && !/columns|width/i.test(writeText(x)))
+  const r = t.tools.find(x => isWrite(x) && PANE_FILE.test(path(x)) && !/\.test\.tsx$/.test(path(x)) && !/columns|width/i.test(writeText(x)))
   return r === undefined ? undefined : hit('pane-width', path(r).replace(/^.*mods\//, 'mods/'))
-}
-
-// stalled-polish: ship what is ready: over 2 failed polish attempts, hand over what exists.
-const POLISH = /\b(playwright|chromium|puppeteer|ffmpeg|gifski|headless|screencapture|magick|convert\s+-delay)\b/i
-
-export function findStalledPolish(t: HabitTurn): HabitHit | undefined {
-  const failed = t.tools.filter(r => isShell(r) && !r.ok && !r.denied && POLISH.test(cmd(r)))
-  return failed.length >= 3 ? hit('stalled-polish', (POLISH.exec(cmd(failed[0]!)) ?? [''])[0], String(failed.length)) : undefined
-}
-
-// deck-pdf: "save the decks" means PDFs only, page count checked.
-const SAVE_DECKS = /\bsave\b[^.\n]{0,40}\b(?:decks?|cycle reviews?|slides)\b/i
-const NON_PDF = /\.(pptx|html?|key)\b/i
-const PAGE_COUNT = /\bpdfinfo\b|qpdf\s+--show-npages|kMDItemNumberOfPages|\bpypdf\b|PyPDF2|getNumPages|len\(\w+\.pages\)|pdfcpu\s+info/i
-
-export function findDeckPdf(t: HabitTurn): HabitHit | undefined {
-  if (!SAVE_DECKS.test(ask(t.prompt))) return undefined
-  const other = t.tools.find(
-    r => r.ok && ((isWrite(r) && NON_PDF.test(path(r))) || (isShell(r) && /(?:-o|--output|>|exportFormat|mimeType)[^|;&\n]*\.(pptx|html?)\b|mimeType=[^&\s]*presentationml/i.test(cmd(r)))),
-  )
-  if (other) return hit('deck-pdf', path(other) || clip(cmd(other), 40), 'format')
-  const pdf = t.tools.some(r => r.ok && ((isShell(r) && /\.pdf\b/i.test(cmd(r))) || /export|download/i.test(r.tool)))
-  if (pdf && !t.tools.some(r => isShell(r) && PAGE_COUNT.test(cmd(r)))) return hit('deck-pdf', '', 'count')
-  return undefined
 }
 
 // config-claim: a shortcut, menu path or after-restart promise needs a look at
@@ -322,17 +269,6 @@ export function findReadOrder(t: HabitTurn): HabitHit | undefined {
   return undefined
 }
 
-// flags-prod: a feature flags ask is answered from the live flag settings, read in the browser.
-const FLAGS_ASK = /\bfeature[- ]flags?\b/i
-const codeRead = (r: ToolRec): boolean =>
-  (isShell(r) && /\bgit\s+(?:grep|show|ls-tree)\b[^|;&\n]*origin\/main/.test(cmd(r))) ||
-  (isAgent(r) && paramList('flags-prod', 'codeAgents').includes(str(r.input.subagent_type)))
-
-export function findFlagsProd(t: HabitTurn): HabitHit | undefined {
-  if (!FLAGS_ASK.test(ask(t.prompt)) || !t.tools.some(codeRead)) return undefined
-  return t.tools.some(r => /claude-in-chrome/.test(r.tool)) ? undefined : hit('flags-prod')
-}
-
 // learning-first: a data summary leads with a learning, not a table of counts.
 const SUMMARY_ASK = /\bsummar(?:y|ise|ize)\b/i
 // Data words: the learning-first row's params.dataWords.
@@ -344,57 +280,21 @@ export function findLearningFirst(t: HabitTurn): HabitHit | undefined {
   return first !== undefined && /^\|/.test(first) ? hit('learning-first', clip(first, 40)) : undefined
 }
 
-// gtm-count: dates and expectations: about 6 questions, no internal notes on them.
-export const GTM_MAX = 8
-// Who asks: the gtm-count row's params.ask (team and people words).
-const QUESTION_ASK = /\bquestions?\b|\bprep\b/i
-const INTERNAL_NOTE = /\((?:[A-Z][a-z]+'s\b[^)]*|asked by [^)]*|from [A-Z][a-z]+)\)/
-
-export function findGtmCount(t: HabitTurn): HabitHit | undefined {
-  const p = ask(t.prompt)
-  if (!(paramRx('gtm-count', 'ask')?.test(p) ?? false) || !QUESTION_ASK.test(p)) return undefined
-  const qs = stripFences(t.answer)
-    .split('\n')
-    .map(l => l.trim())
-    .filter(l => /^([*+-]|\d+[.)])\s+.*\?\s*(\([^)]*\))?$/.test(l))
-  const noted = qs.find(l => INTERNAL_NOTE.test(l))
-  if (noted) return hit('gtm-count', clip((INTERNAL_NOTE.exec(noted) ?? [''])[0], 40), 'note')
-  return qs.length > GTM_MAX ? hit('gtm-count', String(qs.length), 'count') : undefined
-}
-
 // agenda-minutes is a pattern row.
-
-// retro-sources: retro input is how the team worked, from past retros; not tickets. Ids under a real team key (./tickets.ts).
-
-export function findRetroSources(t: HabitTurn): HabitHit | undefined {
-  if (!/\bretro\b/i.test(ask(t.prompt))) return undefined
-  const body = [t.answer, ...t.tools.filter(isWrite).map(writeText)].join('\n')
-  const ids = new Set(body.match(ticketIdRx(S.tickets, 'g')) ?? [])
-  if (ids.size >= 3) return hit('retro-sources', [...ids].slice(0, 3).join(', '), 'tickets')
-  const drafted = t.tools.some(isWrite) || lines(own(t.answer)).filter(l => /^([*+-]|\d+[.)])\s/.test(l)).length >= 3
-  return drafted && !t.tools.some(isMeetingNotes) ? hit('retro-sources', '', 'meeting-notes') : undefined
-}
 
 // A turn started by an agent message or a task notification carries no prompt of the owner's.
 export function checkHabits(turn: HabitTurn): HabitHit[] {
   const t = turn.prompt !== undefined && isMachinePrompt(turn.prompt) ? { ...turn, prompt: undefined } : turn
   return [
-    findTellOwner(t),
     findLoopIn(t),
     findPersonalWork(t),
     findAgentScope(t),
     findTypoGuess(t),
     findTaskEach(t),
     findMemoryFirst(t),
-    findProtoQuiet(t),
     findPaneWidth(t),
-    findStalledPolish(t),
-    findDeckPdf(t),
     findConfigClaim(t),
     findReadOrder(t),
-    findFlagsProd(t),
     findLearningFirst(t),
-    findGtmCount(t),
-    findRetroSources(t),
   ].filter((h): h is HabitHit => h !== undefined)
 }

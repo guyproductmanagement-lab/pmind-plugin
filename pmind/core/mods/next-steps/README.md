@@ -15,6 +15,12 @@ Press `1`, `2` or `3` from an empty prompt box (or click one) and that prompt is
 
 The plugin never submits a prompt on its own.
 
+## Setup
+
+```bash
+claude plugin install next-steps@pmind
+```
+
 ## How it works
 
 It is a function-hooks plugin (`hooks/register.tsx`):

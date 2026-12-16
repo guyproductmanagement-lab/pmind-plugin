@@ -1,5 +1,5 @@
 """The owner's writing settings drive the engine's rules: company/checks.json em dash, emoji,
-exclamation and never-words rows, deslop.py rewrites and flags, and deslop_verify.py's floor.
+exclamation and never-words rows, deslop.py rewrites and flags, and the deslop_facts.py verify floor.
 Nothing here is one person's taste: the defaults are neutral (PERSONAL.md § Writing taste)."""
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ sys.path.insert(0, str(ENGINE / "core" / "scripts" / "checks"))
 sys.path.insert(0, str(HERE))
 from _fixture import template  # noqa: E402
 import deslop as D  # noqa: E402
-import deslop_verify as V  # noqa: E402
+import deslop_facts as V  # noqa: E402  (the tightening guard)
 import lib  # noqa: E402
 
 DASH = "Coverage is partial — four calendars return nothing.\n"
@@ -86,7 +86,7 @@ class Deslop(unittest.TestCase):
             env = {k: v for k, v in os.environ.items() if k not in ("PM_BRAIN_CONFIG", "BRAIN_CONFIG")}
             env.update(HOME=str(tmp), USERPROFILE=str(tmp), PYTHONIOENCODING="utf-8")
             deslop = str(ENGINE / "core" / "scripts" / "deslop.py")
-            subprocess.run([sys.executable, deslop, str(f)], env=env, capture_output=True, cwd=tmp)
+            subprocess.run([sys.executable, deslop, "--write", str(f)], env=env, capture_output=True, cwd=tmp)
             self.assertNotIn("—", f.read_text("utf-8"), "zero in the config: rewritten")
             cfg.write_text(json.dumps({"writing": {"emDashes": "avoid"}}), encoding="utf-8")
             f.write_text(DASH, encoding="utf-8")

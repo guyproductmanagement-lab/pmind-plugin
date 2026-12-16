@@ -36,9 +36,9 @@ No employer right now? Answer `none` to the company name. COMPANY.md then says `
 | `.claude/hooks/` | The provenance hook on writes under `knowledge/` and `decisions/` |
 | `drafts/`, `notes/`, `archive/` | Working drafts, raw notes, done work |
 | `self/` | Optional, private notes on career and goals |
-| `core/scripts/` | Start, config, connect, uninstall, selftest, de-slop and ship scripts |
+| `core/scripts/` | Start, config, connect, uninstall, selftest, de-slop and ship scripts, and the MCP server ([`mcp.md`](./mcp.md)) |
 | `core/evals/` | Skill regression evals |
-| `docs/` | This guide, install, workflows, schemas |
+| `docs/` | This guide, install, workflows |
 | `core/installer/` | `questions.json` (the setup questions), `gates.json` (the gates), `manifest.json` (which files you own) |
 | `connectors/` | How to connect each kind of tool ([`connectors/README.md`](../connectors/README.md)) |
 | `core/mods/` | Optional plugins ([`mods.md`](./mods.md)) |
@@ -134,49 +134,14 @@ Each thing has one home. Other files link to it, so nothing forks. [`INDEX.md`](
 
 ## Outputs
 
-Skills are playbooks for recurring work. Each one learns: when you correct it, the correction goes into its `lessons.md`, and a lesson seen twice becomes a step.
+Skills are playbooks for recurring work. Each one learns: when you correct it, the correction goes into its `lessons.md`, and a lesson seen twice becomes a step. Every command and skill, and what you get from each: [`commands.md`](./commands.md). Templates for one-off pieces: [`core/templates/INDEX.md`](../core/templates/INDEX.md). Drafts land in `drafts/`.
 
-| Skill | What you get |
-| --- | --- |
-| [stress](../core/skills/stress/SKILL.md) | A stress-test report on a PRD, deck or release notes, then the fixes |
-| [whats-open](../core/skills/whats-open/SKILL.md) | What waits on you, ranked and checked live, as plain questions or A or B with a pick, per your settings |
-| [release-notes](../core/skills/release-notes/SKILL.md) | Weekly release notes: new features and integrations, saved in `knowledge/product/release-notes/` |
-| [slack-post](../core/skills/slack-post/SKILL.md) | A chat post draft in your own voice; never sent without your yes |
-| [discovery](../core/skills/discovery/SKILL.md) | Interview guides, call digests, insights and the opportunity tree |
-| [metrics](../core/skills/metrics/SKILL.md) | KPI definitions, discovery plans, experiment plans and readouts |
-| [prioritize](../core/skills/prioritize/SKILL.md) | A scored list and the pick, logged as a decision |
-| [roadmap](../core/skills/roadmap/SKILL.md) | A Now, Next, Later roadmap of themes, or a health check of yours |
-| [strategy-check](../core/skills/strategy-check/SKILL.md) | Where recent decisions and signals pull against strategy |
-| [competitors](../core/skills/competitors/SKILL.md) | One file per competitor and what they ship that you do not |
-| [data-pull](../core/skills/data-pull/SKILL.md) | A read-only database pull, saved to re-run, with what it tells you |
-| [prototype](../core/skills/prototype/SKILL.md) | A clickable prototype from a spec, using your design system only |
-| [deck](../core/skills/deck/SKILL.md) | A meeting deck copied from the last deck of the same kind, filled from your tools |
-| [notes](../core/skills/notes/SKILL.md) | Note mode: your words saved as you type, nothing built until you say so |
-| [brain-audit](../core/skills/brain-audit/SKILL.md) | What in the brain to keep, merge, archive or fix |
-
-Templates are shapes for one-off pieces, in [`core/templates/`](../core/templates/prd.md):
-
-| Template | What it makes |
-| --- | --- |
-| [prd](../core/templates/prd.md) | A PRD, checked by `stress` before it goes out |
-| [kickoff-brief](../core/templates/kickoff-brief.md), [kickoff](../core/templates/kickoff.md) | The kickoff post and the ticket-tool update |
-| [meeting-post](../core/templates/meeting-post.md) | A summary to post in chat after a meeting |
-| [one-on-one](../core/templates/one-on-one.md) | A 1:1 agenda, a day ahead |
-| [product-update](../core/templates/product-update.md) | One launch: the post, the customer note, the in-product note |
-| [post-launch-review](../core/templates/post-launch-review.md) | A review about 30 days after launch |
-| [quarter-outcomes](../core/templates/quarter-outcomes.md), [quarter-retro](../core/templates/quarter-retro.md) | Outcomes at planning, checked at quarter end |
-| [design-handover](../core/templates/design-handover.md), [prototype-handoff](../core/templates/prototype-handoff.md) | What design and the building team get |
-| [interview-guide](../core/templates/interview-guide.md), [discovery-plan](../core/templates/discovery-plan.md) | An interview script and a plan for a new objective |
-| [kpi-definition](../core/templates/kpi-definition.md), [experiment](../core/templates/experiment.md) | One KPI, locked; one experiment, from hypothesis to readout |
-| [roadmap](../core/templates/roadmap.md), [stakeholder](../core/templates/stakeholder.md), [deep-research](../core/templates/deep-research.md) | A roadmap, a stakeholder file, a long research run |
-| [personas](../core/templates/personas.md), [segments](../core/templates/segments.md) | Who the users are, and how they group |
-
-Drafts land in `drafts/`. The commands you type: `/load`, `/save`, `/deslop`, `/selftest`, `/gates`, `/start`, `/connect`, `/brief`, `/ingest`, `/prep`, `/review`, `/ideate`, `/risk`, `/hypothesize`, `/decide`, `/plan`, `/tickets`, `/publish`. When to run each: [`.claude/commands/INDEX.md`](../.claude/commands/INDEX.md).
+Your own skills: keep them in `personal/skills/<name>/SKILL.md`, which is yours and never touched by an upgrade, and add a hand-written stub at `.claude/skills/<name>/SKILL.md` with the skill's name and description and one line that says to read `personal/skills/<name>/SKILL.md`. `core/scripts/skill_stubs.py` writes and removes only the stubs it generated for `core/skills/`, so `--check` and the selftest leave yours alone.
 
 ## The daily and weekly loop
 
 Every day:
-- `/load` at the start: reads the rules and your config, syncs the repo, runs the reads you asked for. The first time, it asks before copying its commands and skills into `~/.claude`
+- `/load` at the start: reads the rules and your config, syncs the repo, runs the reads you asked for. It never asks about or copies anything into `~/.claude`: in the brain folder its commands and `.claude/skills/` stubs already work ([`install.md`](./install.md))
 - Hand it what came in: a call, a thread, a doc. It copies, routes and tells you what changed
 - Ask for what you need: a PRD, a post, "what's open"
 - `/save` at the end: everything goes to its home and is committed
@@ -190,7 +155,7 @@ Every week, if you turn them on in `personal/PERSONAL.md` § Cadence settings:
 
 The reads `/load` runs, and when each last ran: [`knowledge/org/recurring-reads.md`](../knowledge/org/recurring-reads.md).
 
-Before something leaves the chat: `stress` for PRDs, decks and release notes, then `/deslop` and the leak and name scan.
+Before something leaves the chat: `stress` for PRDs, decks, release notes and data readouts, then `/deslop` (when PERSONAL.md § Writing taste sets De-slop to always, or the owner asks) and the leak and name scan.
 
 Before quarter planning: `strategy-check`, then a `roadmap` build.
 
@@ -217,7 +182,7 @@ More on what to say and what runs: [`workflows.md`](./workflows.md).
 - Invent a customer quote, a number, a name or a priority you did not give it
 - Rewrite your words or a teammate's: they stay as written, and it tells you if something reads wrong
 - Store sensitive personal data: home addresses, phone numbers, passwords, financial or medical details
-- Share a copy with your company's names in it: `company/leak-terms.txt` lists them. The daily `/selftest` warns on hits in your own folders; `bash core/scripts/selftest.sh --share` fails on any hit, in the files, their names and the git history. To share the brain, share a fresh copy, never this folder: keep your term list in `local/leak-terms.txt` (git ignores `local/`, and the scan reads it) and leave `company/leak-terms.txt` (and `personal/leak-terms.txt`) blank, commit, then run `py -3 core/scripts/share_copy.py <new folder>` (`python3` on Mac and Linux). It writes your committed files as one commit with no history, no `local/` and nothing git ignores, and runs `--share` on the copy with your term list. A git copy of this folder (a push, a clone, a zip) carries every commit, and the first ones hold the filled term list and your setup answers ([`install.md`](./install.md) § Tests and selftest)
+- Share a copy with your company's names in it: `company/leak-terms.txt` lists them, and `bash core/scripts/selftest.sh --share` fails on any hit, in the files, their names and the git history. How to share a copy: [`install.md`](./install.md) § Tests and selftest
 
 ## Words used here
 
@@ -244,7 +209,7 @@ More on what to say and what runs: [`workflows.md`](./workflows.md).
 - **Banlist**: the words and patterns de-slop removes, in [`AGENTS.md`](../AGENTS.md) § De-slop, the banlist
 - **Floor**: the share of words a tightening pass must still cut, from PERSONAL.md § Tightening strength. Also the facts a pass may never cut: numbers, names, tickets, meaning-changing caveats
 - **Frozen text**: words you or a teammate wrote; they stay byte for byte, and the brain tells you when one reads wrong instead of fixing it
-- **Bare lines**: a PERSONAL.md writing option. Yes means answers and copy-ready cells have no leading dash and no trailing period
+- **Bare lines**: a PERSONAL.md writing option. Yes means answers and copy-ready cells have no leading dash; trailing periods are the Bullet periods row
 - **Meta scan**: a check of a file for lines about itself (draft notes, TODOs, process lines, AI voice) before it is sent or published. See [`core/rules/published-artifact-gate.md`](../core/rules/published-artifact-gate.md)
 - **ship.py**: `core/scripts/ship.py`, the one command every outgoing draft goes through: de-slop fixes, the check rows, a fact check against the named sources, and a name check
 - **Receipts, ship receipts**: the file `ship.py` writes, named by the draft's hash, when a draft passes. The gate lets a send of draft text through only with a receipt for that exact text; any edit voids it

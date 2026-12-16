@@ -18,8 +18,10 @@ Read by the `stress` skill, type deck; the only place these checks live. The rea
 ## Fact checks
 
 1. Every claim backed: each name, number and claim traces to the ticket tool, the plan of record, or the owner's word
-2. Dates: from the plan of record; no date on a slide when the project has none
+2. Dates: from the plan of record; no date on a slide when the project has none. Read the roadmap sheet with its merged cells, as the `deck` skill step 4 says
 3. Verifiable or hand inserted: the ticket tool shows the work this period, or the owner added the slide
+4. Newly true: "done this period" holds only what became true this period; partial, flagged, staging, demo or not deployed is said plainly
+5. Off the sheet: when the `Roadmap sheet is the whole project list:` row says `yes`, a project slide the roadmap sheet does not list is a hole (default `no`: no check). The row is in company/deck.md § Sources
 
 ## Slide layout
 

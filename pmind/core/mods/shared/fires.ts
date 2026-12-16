@@ -1,5 +1,5 @@
 import type { EngineInterface } from 'claude-code'
-import { homeOf, windowsOf } from './brain-config'
+import { loadConfig, norm } from './brain-config'
 
 // The fire log: one JSON line per check that fired, so a monthly report can say which checks
 // fire, on which machine, and with what answer. One copy: core/mods/shared/fires.ts, copied into
@@ -7,7 +7,10 @@ import { homeOf, windowsOf } from './brain-config'
 //
 //   await fire($, { mod: 'gate', check: 'git-history', answer: 'block', rule: checkRule(config, 'git-history') })
 //
-// appends to ~/.claude/mod-fires/<YYYY-MM>.jsonl (the month of the fire, UTC):
+// appends to <fires dir>/<YYYY-MM>.jsonl (the month of the fire, UTC), where the fires dir is
+// the one core/scripts/ship.py and core/scripts/artifact_gate.py write to (ship.py resolve_fires):
+// config fires.dir (a relative one is read from the brain root, `~/` from home), else
+// <brain>/.pm-brain/mod-fires. No brain.config.json found: no fire log.
 //
 //   {"date":"2026-11-29T10:00:00.000Z","machine":"<host or platform>","platform":"windows",
 //    "mod":"gate","check":"git-history","answer":"block","rule":"<file> § <section>"}
@@ -33,10 +36,21 @@ export type Fire = {
 
 export type FireLine = Fire & { date: string; machine: string; platform: string; session?: string }
 
-export const FIRES_DIR = '.claude/mod-fires'
+/** The default fires dir, relative to the brain root; the same as ship.py FIRES_DEFAULT. */
+export const FIRES_DEFAULT = '.pm-brain/mod-fires'
 
-/** The log file for a date, under `home`: <home>/.claude/mod-fires/<YYYY-MM>.jsonl (UTC month). */
-export const fireFile = (home: string, date: Date): string => `${home}/${FIRES_DIR}/${date.toISOString().slice(0, 7)}.jsonl`
+/** The fires dir for a loaded config: config fires.dir (relative to the brain root, `~/` from
+ *  home), else <brainRoot>/.pm-brain/mod-fires. Absolute, forward slashes; undefined when unusable. */
+export function firesDir(l: { config: Record<string, unknown>; brainRoot: string; home: string; win?: boolean }): string | undefined {
+  const f = l.config.fires
+  const raw = f && typeof f === 'object' && !Array.isArray(f) ? (f as Record<string, unknown>).dir : undefined
+  const d = typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : FIRES_DEFAULT
+  if (/^~(?:[/\\]|$)/.test(d) && !l.home) return undefined
+  return norm(d, l.brainRoot, l.home, l.win) ?? undefined
+}
+
+/** The log file for a date in a fires dir: <dir>/<YYYY-MM>.jsonl (UTC month). */
+export const fireFile = (dir: string, date: Date): string => `${dir.replace(/\/+$/, '')}/${date.toISOString().slice(0, 7)}.jsonl`
 
 let queue: Promise<unknown> = Promise.resolve()
 const serial = <T>(work: () => Promise<T>): Promise<T> => {
@@ -58,9 +72,11 @@ export function fire($: $, f: Fire): Promise<boolean> {
   return serial(async () => {
     try {
       if (!f || typeof f.mod !== 'string' || typeof f.check !== 'string' || !FIRE_ANSWERS.includes(f.answer)) return false
-      const win = await safe(() => windowsOf($), false)
-      const home = await safe(() => homeOf($, win), '')
-      if (!home) return false
+      const l = await safe(() => loadConfig($), undefined)
+      if (!l) return false
+      const dir = firesDir(l)
+      if (!dir) return false
+      const win = l.win
       const now = new Date(await safe(() => $.clock.now(), Date.now()))
       const platform = (await safe(async () => (await $.session.info())?.platform, undefined)) ?? (win ? 'windows' : 'unknown')
       const host = (await safe(() => $.env.get('COMPUTERNAME'), undefined)) || (await safe(() => $.env.get('HOSTNAME'), undefined)) || ''
@@ -76,7 +92,7 @@ export function fire($: $, f: Fire): Promise<boolean> {
         ...(f.detail ? { detail: String(f.detail).replace(/\s+/g, ' ').slice(0, 200) } : {}),
         ...(typeof session === 'string' && session ? { session } : {}),
       }
-      const path = fireFile(home, now)
+      const path = fireFile(dir, now)
       const old = await safe(async () => String(await $.fs.read(path)), '')
       const sep = old === '' || old.endsWith('\n') ? '' : '\n'
       await $.fs.write(path, `${old}${sep}${JSON.stringify(line)}\n`)

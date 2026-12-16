@@ -28,7 +28,7 @@ Any box unchecked: internal only. Lock the definition, then broadcast.
 - Every KPI uses the same test-account exclusion list, at every grain
 - Hold the target while the tracking the KPI depends on is still being built
 
-## Traps seen before
+## Common traps (examples)
 
 | Trap | Check |
 | --- | --- |

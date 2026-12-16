@@ -14,10 +14,14 @@ line, never a failure.
 
 --unbumped: no installed record read; a mod whose files differ from REV (default
 HEAD, so uncommitted changes) while its plugin.json version is the same as at REV gets a
-"CHANGED, no version bump" line; a mod new since REV counts as bumped. Exit 1 on any such line.
+"CHANGED, no version bump" line; a mod whose version is lower than at REV gets a "LOWERED" line
+(changed files or not: a plugin update never picks a lower version up), and one whose version does
+not read as numbers gets "version not comparable"; a mod new since REV counts as bumped. Exit 1 on
+any such line.
 Needs git; the brain must be a git repo.
 
-Prints one line per mod: "same", "MISMATCH", "updated" or "FAILED: <why>", then a summary.
+Prints one line per mod: "same", "MISMATCH", "updated" or "FAILED: <why>", then a summary. A brain
+version lower than the installed one is a MISMATCH that says so: --fix cannot move a plugin down.
 Exit 0 when every installed mod matches (or was updated), 1 on a mismatch left or a FAILED line,
 4 when the brain has no marketplace. Python 3, standard library only.
 """
@@ -85,13 +89,36 @@ def git_out(brain, *args):
 
 
 def version_at(brain, rev, rel):
-    code, text = git_out(brain, "show", f"{rev}:{rel}")
+    code, text = git_out(brain, "show", f"{rev}:./{rel}")  # ./: relative to the brain, which may sit in a subfolder
     if code:
         return None
     try:
         return json.loads(text).get("version")
     except (ValueError, AttributeError):
         return None
+
+
+def version_key(v):
+    """A version as a tuple of numbers ("1.0.10" -> (1, 0, 10)); build and pre-release tails after
+    + or - are dropped. None when it does not read as dot-separated numbers."""
+    if not isinstance(v, str):
+        return None
+    core = v.strip().split("+", 1)[0].split("-", 1)[0]
+    parts = core.split(".")
+    if not core or not all(x.isdigit() for x in parts):
+        return None
+    key = [int(x) for x in parts]
+    while len(key) > 1 and key[-1] == 0:
+        key.pop()  # 1.0 and 1.0.0 are the same version
+    return tuple(key)
+
+
+def compare(old, new):
+    """-1 when new is lower than old, 0 when equal, 1 when higher, None when either does not read."""
+    a, b = version_key(old), version_key(new)
+    if a is None or b is None:
+        return None
+    return (b > a) - (b < a)
 
 
 def unbumped(brain, since):
@@ -116,14 +143,21 @@ def unbumped(brain, since):
         files = [f for f in (changed + untracked).splitlines() if f.strip()]
         now = (read_json(brain / pj) or {}).get("version")
         then = version_at(brain, since, pj)
-        if files and then is not None and now == then:
+        cmp = compare(then, now) if then is not None else 1
+        if then is not None and now != then and cmp is None:
+            bad += 1
+            print(f"{name}: version not comparable ({then} at {since}, now {now})")
+        elif cmp is not None and cmp < 0:
+            bad += 1
+            print(f"{name}: LOWERED {then} -> {now}: a version must go up, never down")
+        elif files and then is not None and (now == then or cmp == 0):
             bad += 1
             print(f"{name}: CHANGED, no version bump ({now}; {len(files)} file(s) differ from {since}, "
                   f"first {files[0]})")
         else:
             ok += 1
             print(f"{name}: " + ("unchanged" if not files else f"bumped {then} -> {now}" if then else f"new ({now})"))
-    print(f"{ok} fine, {bad} changed with no version bump since {since}")
+    print(f"{ok} fine, {bad} changed with no version bump, or lowered, since {since}")
     return FAIL if bad else PASS
 
 
@@ -156,7 +190,8 @@ def main(argv=None, updater=update):
             print(f"{mod}: same ({want})")
         else:
             mismatched.append(mod)
-            print(f"{mod}: MISMATCH installed {got}, brain {want}")
+            lower = " (brain version is lower: a version must go up, never down)" if compare(got, want) == -1 else ""
+            print(f"{mod}: MISMATCH installed {got}, brain {want}{lower}")
     if a.fix and mismatched:
         for mod in mismatched:
             err = updater(mod, marketplace)

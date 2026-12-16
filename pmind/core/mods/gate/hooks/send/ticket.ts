@@ -187,7 +187,7 @@ export const isOwnersPrompt = isOwnerPromptStrict
 
 const receiptCache = new Map<string, string[]>()
 
-/** config receiptsDir, ~ expanded, relative to the brain root. */
+/** config receiptsDir (unset: ship.py's ~/.claude/deslop-receipts), ~ expanded, relative to the brain root. */
 export async function receiptsDir($: $): Promise<string> {
   const raw = typeof config().receiptsDir === 'string' && (config().receiptsDir as string).trim() ? (config().receiptsDir as string).trim() : '~/.claude/deslop-receipts'
   const r = raw.replace(/\\/g, '/')
@@ -545,7 +545,6 @@ export function ticketPostToolUseCatch($: EngineInterface, e: Parameters<CatchHa
 
 // Notes for the next main-thread prompt: the Stop checks are notes, never blocks.
 let pending: string[] = []
-export const pendingNotes = (): readonly string[] => pending
 
 // The owner's prompts, for the create, retitle and send checks, and the Stop notes for the next prompt.
 export async function ticketPromptSubmit($: EngineInterface, e: Parameters<Prompt>[1], next: Parameters<Prompt>[2]) {

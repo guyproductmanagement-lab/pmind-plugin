@@ -18,6 +18,7 @@ Kestrin: "draft a post announcing conflict copies"
 ````
 Model: Kestrin's post on Version history, 2026-09-14
 Replying to: none
+Tickets: none, searched the ticket tool for "conflict copies"
 ```
 *No more lost offline edits*
 When two people edit the same note offline, you now get a Conflict copy with both versions, side by side in Version history.

@@ -9,7 +9,7 @@ Input: a pasted transcript or notes, a file path, a link, a screenshot, or a fre
 
 ## Steps
 
-1. **Load.** Read `lessons/ingest.md`, `knowledge/strategy.md` and `INDEX.md`.
+1. **Load.** Read this command's lessons file if it exists (its Skill rules row, else `<brain>/.claude/commands/lessons/ingest.md`), `knowledge/strategy.md` and `INDEX.md`.
 2. **Name the kind.** One of the source kinds in [`source/README.md`](../../source/README.md):
 
    | Input | Kind | Digest |
@@ -41,7 +41,7 @@ Input: a pasted transcript or notes, a file path, a link, a screenshot, or a fre
    - Deal signal: `knowledge/gtm/prospects.md`
    - A promise to a customer or partner ("we'll have X by Q1", "I'll send you Y"): a row in `knowledge/gtm/promises.md` § Open, the promise quoted, Due as stated or `none stated`. Only words that commit us; an ask, a plan or "we're looking at it" is no row. No company: skip
    - About a feature with an open launch watch (`knowledge/product/launches/<slug>.md`, State watching, the input dated inside its Window): add one line under its Evidence, `- YYYY-MM-DD, <for | against | neutral>: <what it shows>  [src: ...]`, per the `release-notes` skill § Launch watch, step W2. The hypothesis file gets it at the check, not now
-   - A choice made: a pending decision via [`/decide`](./decide.md)
+   - A choice made: a pending decision via the `prioritize` skill § B
    - An ask of the owner: `knowledge/org/waiting-on-owner.md`
    - No home: park it per [`core/rules/unclear-items.md`](../../core/rules/unclear-items.md)
 6. **Tag every row.** Each evidence row links the `source/` copy from step 3 or carries a tag from `decisions/_SCHEMA.md` § Source tags. The provenance hook blocks untagged rows and digests with no `source/` link.
@@ -60,4 +60,4 @@ Input: a pasted transcript or notes, a file path, a link, a screenshot, or a fre
 
 ## Learn and improve
 
-Lessons: `<brain>/.claude/commands/lessons/ingest.md`. Loop: [`core/skills/_learn.md`](../../core/skills/_learn.md).
+Lessons: the lessons file in this command's Skill rules row (COMPANY.md or PERSONAL.md § Skill rules), else `<brain>/.claude/commands/lessons/ingest.md`. Loop: [`core/skills/_learn.md`](../../core/skills/_learn.md).

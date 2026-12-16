@@ -13,6 +13,7 @@
 // writeGates, ticketTool, chat, receiptsDir, draftsDir, templates.prd, and `gate` (the gate's own values: see GateKeys).
 
 import { loadOrHint, section, strings, type BrainConfig } from './shared/brain-config'
+import { escapeRx as esc } from './shared/checks'
 
 type $ = Parameters<typeof loadOrHint>[0]
 
@@ -24,16 +25,8 @@ export type GateKeys = {
   mods?: { marketplace?: string; marketplaceFile?: string; dir?: string }
   /** owner/repo names of the engineering repos gh writes are denied on (eng-gh). */
   engRepos?: string[]
-  /** Words that mark a production account, profile or cluster (prod-aws, prod-cluster). */
+  /** Words that mark a production cluster (prod-cluster). */
   prodWords?: string[]
-  /** Chat channels the owner opens themselves: a send there is denied (review-channel). */
-  closedChannels?: string[]
-  /** The hub page's helpers (hub rows): the script that stamps a button, the file to edit instead. */
-  hub?: { addButton?: string; source?: string }
-  /** Scripts that mark a running data pull batch (pull-batch-git). */
-  pullBatch?: string[]
-  /** What the CPU warn tells to use instead of a priority change (cpu-priority-only). */
-  cpuCap?: string
   /** The code staging runner's script, whose commands are exempt (its root comes from PM_BRAIN_STAGING_ROOT). */
   staging?: { exempt?: string }
   /** The repo that keeps the git copy of the memory index (memory-index). */
@@ -70,8 +63,6 @@ export type GateKeys = {
     platforms?: string[]
     /** A regex the last USER STORY step must match; unset turns that check off. */
     storyEnd?: string
-    /** A regex a research milestone must not match; unset turns that check off. */
-    researchNot?: string
     wording?: { target?: string; pattern?: string; flags?: string; strip?: string; skip?: string; message?: string }[]
   }
 }
@@ -110,7 +101,6 @@ export type Data = {
   gate: GateKeys
 }
 
-const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const base = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop() ?? ''
 
 /** A test account's name and id as one pattern: the name with flexible spacing (a CamelCase word
@@ -264,10 +254,6 @@ export const brainName = (): string => D.brainName
 export const brainRoots = (home: string): string[] =>
   [...new Set([...expandAll(named([...D.shared, ...D.history], D.brainName), home), ...(D.brainRoot ? expandAll([D.brainRoot], home) : [])])]
 
-/** The repo the hub page lives in (generatedFiles hub-index), on every machine. */
-export const workspaceName = (): string => D.generated.find(g => g.id === 'hub-index')?.tree ?? ''
-export const workspaceRoots = (home: string): string[] => (workspaceName() ? expandAll(named(D.shared, workspaceName()), home) : [])
-
 /** Trees whose history the owner keeps (repos.history). */
 export const historyRoots = (home: string): string[] => expandAll(D.history, home)
 export const historyText = (): RegExp => namesText(D.history)
@@ -320,15 +306,7 @@ export const personalDataRoots = (winHome: string): string[] => expandAll(D.pers
 // ---------------------------------------------------------------------------------------------
 // Generated files (generatedFiles): written by a script, never by hand.
 
-export const generatedList = (): readonly Generated[] => D.generated
 export const generated = (id: string): Generated | undefined => D.generated.find(g => g.id === id)
-
-/** Every copy of one generated file, on every machine. */
-export const generatedFiles = (home: string, id: string): string[] => {
-  const g = generated(id)
-  if (!g) return []
-  return expandAll(named(D.shared, g.tree).length ? named(D.shared, g.tree) : named(D.history, g.tree), home).map(r => `${r}/${g.file}`)
-}
 
 /** A path, in any clone or worktree, that is this generated file (by its tail). */
 export const isGenerated = (id: string, path: string): boolean => {

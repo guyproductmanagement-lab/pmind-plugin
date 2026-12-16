@@ -229,10 +229,6 @@ export type Change = { rule: string; before: string; after: string }
 
 export type Rule = {
   name: string
-  /** What the person and the model read about it. */
-  why: string
-  /** Common failing calls this rule fixes. */
-  evidence: number
   /** Gate on the machine. */
   applies: (f: Facts) => boolean
   /** Edits on the command's words; none when it does not apply. */
@@ -267,11 +263,11 @@ const PAGE_WORD = {
 // A file PowerShell reads as Git Bash does: relative or C:/..., plain characters, no /c/... MSYS path.
 const PS_PLAIN_FILE = /^(?:[A-Za-z]:\/|(?![-/~]))[A-Za-z0-9_.\/-]+$/
 
+// Each rule says in a comment why it exists and how many failing calls it fixed when written.
 export const RULES: Rule[] = [
   {
     name: 'zsh-include-glob',
-    why: 'zsh aborts on an unquoted --include=*.ext that matches no file ("no matches found"); bash passes it to grep as written',
-    evidence: 545,
+    // Why: zsh aborts on an unquoted --include=*.ext that matches no file ("no matches found"); bash passes it to grep as written. Failing calls it fixed when written: 545.
     applies: f => f.isZsh,
     edits: words =>
       words.flatMap(w => {
@@ -283,8 +279,7 @@ export const RULES: Rule[] = [
   },
   {
     name: 'zsh-equals-word',
-    why: 'zsh reads an unquoted word starting with = as a command lookup (`echo ====` fails "=== not found"); bash prints it as written',
-    evidence: 473,
+    // Why: zsh reads an unquoted word starting with = as a command lookup (`echo ====` fails "=== not found"); bash prints it as written. Failing calls it fixed when written: 473.
     applies: f => f.isZsh,
     edits: (words, command) => {
       // [[ ]] and (( )) give == its own meaning: leave such commands alone.
@@ -298,8 +293,7 @@ export const RULES: Rule[] = [
   },
   {
     name: 'zsh-query-string',
-    why: 'zsh aborts on an unquoted ?key=value (`gh api repos/x?ref=main`) as an unmatched glob; bash passes it as written',
-    evidence: 8,
+    // Why: zsh aborts on an unquoted ?key=value (`gh api repos/x?ref=main`) as an unmatched glob; bash passes it as written. Failing calls it fixed when written: 8.
     applies: f => f.isZsh,
     edits: words =>
       words.flatMap(w =>
@@ -310,8 +304,7 @@ export const RULES: Rule[] = [
   },
   {
     name: 'zsh-split-command-var',
-    why: 'zsh does not word-split $VAR, so G="grep -rn"; $G ... fails "command not found: grep -rn"; ${=G} splits it as bash does',
-    evidence: 5,
+    // Why: zsh does not word-split $VAR, so G="grep -rn"; $G ... fails "command not found: grep -rn"; ${=G} splits it as bash does. Failing calls it fixed when written: 5.
     applies: f => f.isZsh,
     edits: words => {
       const multiWord = new Set<string>()
@@ -331,23 +324,20 @@ export const RULES: Rule[] = [
   },
   {
     name: 'mac-python3',
-    why: 'macOS has python3 and no python',
-    evidence: 0,
+    // Why: macOS has python3 and no python. Failing calls it fixed when written: 0.
     applies: f => f.isDarwin && !f.hasPython && f.hasPython3,
     edits: words => words.flatMap(w => (w.isCommand && w.raw === 'python' ? [{ start: w.start, end: w.end, text: 'python3' }] : [])),
   },
   {
     name: 'mac-tailscale-app',
-    why: 'the tailscale CLI is not on PATH on this Mac; the app bundle carries it',
-    evidence: 8,
+    // Why: the tailscale CLI is not on PATH on this Mac; the app bundle carries it. Failing calls it fixed when written: 8.
     applies: f => f.isDarwin && !f.hasTailscaleCli && f.hasTailscaleApp,
     edits: words =>
       words.flatMap(w => (w.isCommand && w.raw === 'tailscale' ? [{ start: w.start, end: w.end, text: TAILSCALE_APP }] : [])),
   },
   {
     name: 'bsd-sed-inplace',
-    why: "BSD sed -i takes a suffix argument, so `sed -i 's/a/b/' f` reads the script as the suffix; -i '' is GNU's -i",
-    evidence: 0,
+    // Why: BSD sed -i takes a suffix argument, so `sed -i 's/a/b/' f` reads the script as the suffix; -i '' is GNU's -i. Failing calls it fixed when written: 0.
     applies: f => f.isDarwin && f.isBsdSed,
     edits: words =>
       words.flatMap(cmd => {
@@ -368,8 +358,7 @@ export const RULES: Rule[] = [
   },
   {
     name: 'gitbash-clip-utf8',
-    why: 'clip.exe from Git Bash reads stdin in the OEM code page and garbles UTF-8; Set-Clipboard via PowerShell keeps it',
-    evidence: 0,
+    // Why: clip.exe from Git Bash reads stdin in the OEM code page and garbles UTF-8; Set-Clipboard via PowerShell keeps it. Failing calls it fixed when written: 0.
     applies: f => f.isWindows && !f.isDarwin,
     edits: (words, command) =>
       words.flatMap(clip => {
@@ -391,8 +380,7 @@ export const RULES: Rule[] = [
   },
   {
     name: 'mac-open-browser',
-    why: 'in cmux, bare `open` is a shim that opens a cmux pane; pages go to the browser config `browser.macApp` names',
-    evidence: 0,
+    // Why: in cmux, bare `open` is a shim that opens a cmux pane; pages go to the browser config `browser.macApp` names. Failing calls it fixed when written: 0.
     applies: f => f.isDarwin && typeof f.macOpenApp === 'string' && f.macOpenApp.trim() !== '',
     edits: (words, _command, f) =>
       words.flatMap(cmd => {
@@ -406,8 +394,7 @@ export const RULES: Rule[] = [
   },
   {
     name: 'sed-range-comma',
-    why: 'sed addresses a line range as N,M; `sed -n 1-40p` fails "invalid command code -" in every sed',
-    evidence: 2,
+    // Why: sed addresses a line range as N,M; `sed -n 1-40p` fails "invalid command code -" in every sed. Failing calls it fixed when written: 2.
     applies: () => true,
     edits: words =>
       words.flatMap(cmd => {
@@ -674,12 +661,16 @@ const unrollOneLoop = (command: string): SetupResult | undefined => {
   return undefined
 }
 
-/** Inline standalone assignments and unroll simple for loops, until nothing more applies. */
-export const inlineSetup = (command: string, facts: Facts): SetupResult => {
+/** The setup rewrites by rule name: they exist only so allow rules can match a plain command. */
+export const SETUP_RULES: ReadonlySet<string> = new Set(['inline-shell-var', 'unroll-for-loop'])
+
+/** Inline standalone assignments and unroll simple for loops, until nothing more applies. `setup` names the ones to run. */
+export const inlineSetup = (command: string, facts: Facts, setup: ReadonlySet<string> = SETUP_RULES): SetupResult => {
   let out = command
   const changes: Change[] = []
   for (let n = 0; n < 12; n++) {
-    const r = inlineOneAssignment(out, facts.home) ?? unrollOneLoop(out)
+    const r = (setup.has('inline-shell-var') ? inlineOneAssignment(out, facts.home) : undefined)
+      ?? (setup.has('unroll-for-loop') ? unrollOneLoop(out) : undefined)
     if (!r) break
     out = r.command
     changes.push(...r.changes)
@@ -711,12 +702,16 @@ export const setupWarning = (command: string): string | undefined => {
 
 export type FixResult = { command: string; changes: Change[] }
 
-export const fixCommand = (command: string, facts: Facts, rules: Rule[] = RULES): FixResult => {
+/**
+ * The command with every rule in `rules` applied, after the setup rewrites `setupRules` names
+ * (none in auto mode, where a command runs on its own review, not on allow rules).
+ */
+export const fixCommand = (command: string, facts: Facts, rules: readonly Rule[] = RULES, setupRules: ReadonlySet<string> = SETUP_RULES): FixResult => {
   if (typeof command !== 'string' || command.length === 0 || command.length > 100_000) return { command, changes: [] }
   if (isDestructive(command)) return { command, changes: [] }
-  const setup = rules === RULES ? inlineSetup(command, facts) : { command, changes: [] }
+  const setup = setupRules.size ? inlineSetup(command, facts, setupRules) : { command, changes: [] }
   if (setup.changes.length) {
-    const rest = fixCommand(setup.command, facts, RULES.slice())
+    const rest = fixCommand(setup.command, facts, rules, new Set())
     return { command: rest.command, changes: [...setup.changes, ...rest.changes] }
   }
   const { words } = lex(command)

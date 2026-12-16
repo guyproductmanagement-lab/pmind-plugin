@@ -9,9 +9,16 @@ Usage:
   hook-cost.py --top 10 --csv        first 10 rows, as CSV
   hook-cost.py --projects-dir DIR    transcripts somewhere other than ~/.claude/projects
 
+Reads both transcript shapes: hook_additional_context and hook_blocking_error attachments, the
+Stop summary's hookAdditionalContext, and hook_success attachments (newer Claude Code), whose
+"content" is the plain stdout a SessionStart or UserPromptSubmit hook adds to context.
+
 Prints counts only, never transcript text. Python 3, standard library only. See docs/hook-cost.md.
 """
 import argparse, collections, csv, json, pathlib, re, sys
+
+# Events whose plain stdout Claude Code adds to the model's context; other events' stdout is not.
+STDOUT_EVENTS = {"SessionStart", "UserPromptSubmit"}
 
 # The label a hook puts at the start of its text: "FAN-OUT GATE (...)", "rules-loader: ...".
 LABEL_RE = re.compile(r"^\s*(?:<[^>]{1,60}>\s*)?\[?([A-Za-z][A-Za-z0-9 _./-]{1,40}?)\]?\s*[:(\n]")
@@ -49,6 +56,14 @@ def injections(rec):
             for t in (content if isinstance(content, list) else [content]):
                 if isinstance(t, str) and t:
                     yield event, t, "context"
+        elif a.get("type") == "hook_success" and event in STDOUT_EVENTS:
+            text = a.get("content")
+            if not isinstance(text, str):
+                text = a.get("stdout")
+            # JSON stdout carries its context in hookSpecificOutput, which Claude Code records
+            # again as a hook_additional_context attachment; count that one, not the JSON.
+            if isinstance(text, str) and text.strip() and not text.lstrip().startswith("{"):
+                yield event, text, "context"
         elif a.get("type") == "hook_blocking_error":
             err = a.get("blockingError")
             text = err.get("blockingError") if isinstance(err, dict) else err

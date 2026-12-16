@@ -111,7 +111,6 @@ export const unfencedSql = (text: string): string | undefined => {
   return undefined
 }
 
-export const hasKnownErrors = (text: string): boolean => /^#{1,6}[ \t]+known errors\b/im.test(text)
 const KNOWN_ERRORS = /^#{1,6}[ \t]+known errors\b/gim
 
 // Markdown headings outside fences, with their line index.

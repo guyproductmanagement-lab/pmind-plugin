@@ -40,10 +40,10 @@ Input: the canonical file, never a `drafts/` copy. `/publish <path>`:
 
 ## Limits
 
-- Never writes before the owner's yes; one yes covers this file for the session
+- Never writes before the owner's yes; one yes covers what COMPANY.md § Write gates, the `One yes covers:` row, sets (default: the write it was given for)
 - The brain copy stays the source; a later edit goes through `drafts/`, `stress` for a PRD, and `/publish` again
 - Never moves, renames or deletes a page that already exists in the docs tool
 
 ## Learn and improve
 
-Lessons: `<brain>/.claude/commands/lessons/publish.md`. Loop: [`core/skills/_learn.md`](../../core/skills/_learn.md).
+Lessons: the lessons file in this command's Skill rules row (COMPANY.md or PERSONAL.md § Skill rules), else `<brain>/.claude/commands/lessons/publish.md`. Loop: [`core/skills/_learn.md`](../../core/skills/_learn.md).

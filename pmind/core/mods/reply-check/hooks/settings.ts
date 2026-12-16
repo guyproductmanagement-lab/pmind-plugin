@@ -118,12 +118,6 @@ export function paramRx(id: string, key: string, flags = 'i'): RegExp | undefine
 /** A param read as a list of strings. */
 export const paramList = (id: string, key: string): string[] => strings(params(id)[key])
 
-/** A param read as a number, or the fallback. */
-export function paramNum(id: string, key: string, fallback: number): number {
-  const v = params(id)[key]
-  return typeof v === 'number' && Number.isFinite(v) ? v : fallback
-}
-
 /** "(rule: <file> § <section>)" for a note, or '' when the check has no rule home. */
 export const ruleTag = (id: string): string => {
   const r = ruleFor(id)

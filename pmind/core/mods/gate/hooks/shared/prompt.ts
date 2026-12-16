@@ -9,8 +9,10 @@
 // check as the owner's prompt). A prompt of only reminders is machine too.
 
 export const LEAD_REMINDERS = /^(?:\s*<system-reminder>[\s\S]*?<\/system-reminder>)*\s*/
+// Also harness text: a system notice, a reminder block left open or spread over lines, and the
+// local-command and slash-command records (<local-command-stdout>, <command-name> and the rest).
 export const MACHINE_START =
-  /^(?:<task-notification|Another Claude session sent a message|<agent-message|\[Subagent hand-back\]|<teammate-message|<channel-message)/
+  /^(?:<task-notification|Another Claude session sent a message|<agent-message|\[Subagent hand-back\]|<teammate-message|<channel-message|\[SYSTEM NOTIFICATION|<system-reminder|<local-command-|<command-)/
 
 export const isMachinePrompt = (prompt: string): boolean => {
   const body = prompt.replace(LEAD_REMINDERS, '')

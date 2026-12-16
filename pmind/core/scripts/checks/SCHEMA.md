@@ -118,7 +118,7 @@ Receipts are not a check row; both readers expose the lookup:
 - The rule's home comes from config `checks.<id>.rule` (make_config.py, from each rules file's `checks:` front matter)
 - The row's own `rule` is the planned home: export.py writes the config value when there is one, else the row's
 - export.py `--check` fails when either value names a missing file or heading (read as make_config.py `heading_body` and check_cites.py `section_ok` read them); a section that is no heading still resolves as a table row's first cell in a markdown file, or as text anywhere in a code file (make_config.py `section_anchor`), or when they name different files, or the config section is not the start of the row's
-- `export.py --homes` prints the `checks:` front matter line each rules file needs, so make_config reads the same home; a section is cut at its first comma, since front matter lists split on commas
+- `export.py --homes` prints the `checks:` front matter line each rules file needs, so make_config reads the same home; each item is quoted, so a comma in a section stays in it
 - A check whose home section does not exist has `rule: null` and a `noHome` reason, and goes on `export.py --no-home`, the list for the owner; it is never given an invented home
 
 ## Hit

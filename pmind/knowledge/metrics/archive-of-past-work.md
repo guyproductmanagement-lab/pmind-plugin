@@ -4,7 +4,7 @@ The owner's own KPI and measurement work, kept as a record of what they did and 
 
 ## Where the files go
 
-- Files from this brain: move them verbatim to `archive/metrics/<YYYY>-<topic>/` per [`core/rules/archiving.md`](../../core/rules/archiving.md)
+- Files from this brain: move them verbatim to `archive/metrics/<YYYY>-<topic>/` per [`.claude/rules/drafts-and-archiving.md`](../../.claude/rules/drafts-and-archiving.md)
 - Files from elsewhere (old docs, sheets, slides): copy them verbatim to `source/metrics/<YYYY>-<topic>/` first
 - Never rewrite or trim an archived file; add a dated note at the top if it is stale
 - Each topic gets one row in the register below and one line in `archive/README.md` § Log
@@ -21,7 +21,7 @@ The owner's own KPI and measurement work, kept as a record of what they did and 
 ## Upkeep
 
 - A number from past work is history, not a current value; quote it only with its date
-- A method lesson seen twice moves into `core/rules/metric-definition-lock.md` § Traps seen before
+- A method lesson seen twice moves into `core/rules/metric-definition-lock.md` § Common traps (examples)
 - Contribution lists and reviews read this file for the owner's measurement work
 - Nothing here needs a live source; the archive folder is the source
 

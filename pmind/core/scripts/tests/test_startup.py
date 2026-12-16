@@ -85,7 +85,8 @@ class Brain:
             f = self.root / rel
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_text(text, encoding="utf-8")
-        shutil.copy2(STARTUP, self.root / "core" / "scripts" / "startup.py")
+        for script in ("startup.py", "install.py", "claude_config.py"):  # install.py: the front matter reader
+            shutil.copy2(STARTUP.parent / script, self.root / "core" / "scripts" / script)
         (self.root / "brain.config.json").write_text("{}", encoding="utf-8")
         if git:
             self.git("init", "-q", "-b", "main")
@@ -291,7 +292,7 @@ class StartupTest(unittest.TestCase):
     @unittest.skipUnless(HAS_GIT, "git not on PATH")
     def test_engine_work_clone_and_installed_brain_get_no_upstream_line(self):
         b = self.brain()
-        self.assertNotIn("No upstream remote", b.run()[1], "no marketplace: a brain install.py made")
+        self.assertNotIn("No upstream remote", b.run()[1], "no marketplace: a brain /pmind:deploy made")
         (b.root / ".claude-plugin").mkdir()
         (b.root / ".claude-plugin" / "marketplace.json").write_text("{}\n")
         (b.root / "personal" / "PERSONAL.md").write_text("# Personal config\n\n## Owner\n\n- Name: <your first name>\n")
@@ -405,16 +406,16 @@ class HookEntryTest(unittest.TestCase):
 
     def test_open_pipe_with_no_input_does_not_hang(self):
         # A bare run from a tool gets a pipe that never closes; startup must not wait on it.
+        # Output goes to DEVNULL: an undrained stdout pipe blocks the child once the load text
+        # passes the pipe buffer (4 KB on Windows), which reads as a hang that is not startup's.
         p = subprocess.Popen([sys.executable, str(ENGINE / "core" / "scripts" / "startup.py"), "--offline"],
-                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             p.wait(timeout=20)
         finally:
             if p.poll() is None:
                 p.kill()
             p.stdin.close()
-            p.stdout.close()
-            p.stderr.close()
         self.assertEqual(p.returncode, 0)
 
 
@@ -494,6 +495,111 @@ class OutsideCopiesTest(unittest.TestCase):
         (self.claude / "plugins" / "installed_plugins.json").write_text(json.dumps(
             {"plugins": {"gate@pmind": [{"version": "9.9.9"}]}}), encoding="utf-8")
         self.assertEqual(self.lines(), [])
+
+
+def rule(globs, body):
+    return "---\nloads_on:\n" + "".join(f'  - "{g}"\n' for g in globs) + "---\n\n" + body
+
+
+class StartListsTest(unittest.TestCase):
+    """The top recurring rules and the brain's commits, moved here from the context mod with the
+    same text and config keys (rulesRoots, commits.skip, checks.commits.rule)."""
+
+    CONFIG = {"rulesRoots": ["rules"], "commits": {"skip": ["^autosave: (snapshot|copy)", "^Weekly digest:", "^Tidy"]},
+              "checks": {"commits": {"rule": "rules/general/how-i-work.md § Tie work to the active project"}}}
+    FILES = {
+        "rules/general/owner-text.md": rule(["index"], "## Faithful copy\n\nMatch the original.\nRecurred: 2026-10-28, 2026-10-29, 2026-11-02\n\n## Quotes\n\nRecurred: 2026-11-01"),
+        "rules/writing/voice.md": rule(["drafts/**"], "## Tightening\n\nRecurred: 2026-11-01, 2026-11-05, 2026-11-05, 2026-11-20\n"),
+        "rules/writing/voice.full.md": "## Tightening\n\nRecurred: 2026-11-01, 2026-11-05, 2026-11-05, 2026-11-20, 2026-11-21\n",
+        "rules/archive/old.md": rule(["drafts/**"], "## Old\n\nRecurred: 2026-01-01, 2026-01-02, 2026-01-03, 2026-01-04, 2026-01-05, 2026-01-06"),
+    }
+
+    def setUp(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("startup_lists", STARTUP)
+        self.m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.m)
+        self.brain = tmpdir()
+        if not KEEP:
+            self.addCleanup(shutil.rmtree, self.brain, True)
+        for rel, text in self.FILES.items():
+            f = self.brain / rel
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(text, encoding="utf-8")
+
+    def test_top_recurring_rules_same_text_as_the_mod(self):
+        self.assertEqual(self.m.recurring_line(self.brain, self.CONFIG),
+                         "RECURRING CORRECTIONS, top 3 by Recurred count (read the file before work it covers): "
+                         "Tightening (rules/writing/voice.md § Tightening); Faithful copy (rules/general/owner-text.md "
+                         "§ Faithful copy); Quotes (rules/general/owner-text.md § Quotes)")
+        self.assertIsNone(self.m.recurring_line(self.brain, {}))  # no rulesRoots: .claude/rules, absent
+
+    def test_top_5_only_most_dates_first_the_latest_date_breaking_a_tie(self):
+        rules = [(f"r/f{i}.md", f"## R{i}\n\nRecurred: " + ", ".join(f"2026-11-0{d + 1 + i % 2}" for d in range(i % 3 + 1)))
+                 for i in range(7)]
+        top = self.m.recurring(rules)
+        self.assertEqual([r["count"] for r in top], [3, 3, 2, 2, 1])
+        self.assertEqual([r["path"] for r in top[:2]], ["r/f5.md", "r/f2.md"])
+
+    def test_commits_cap_at_40_lines(self):
+        many = "\n".join(f"c{i} commit {i}" for i in range(45))
+        t = self.m.commits_block(self.brain, {}, many)
+        self.assertIn("c39 commit 39", t)
+        self.assertNotIn("c40 commit", t)
+        self.assertIn("...and 5 more", t)
+        self.assertIsNone(self.m.commits_block(self.brain, {}, "\n"))
+
+    def test_commits_skip_and_rule_same_text_as_the_mod(self):
+        log = "\n".join(["aaaa001 autosave: snapshot notes, b.md", "aaaa002 autosave: copy 2 files", "aaaa003 Weekly digest: 6 items",
+                         "aaaa004 Tidy old drafts", "aaaa005 Reminder copy uses the booking time zone"])
+        t = self.m.commits_block(self.brain, self.CONFIG, log)
+        self.assertEqual(t, "BRAIN COMMITS SINCE YESTERDAY (git log --since=yesterday --oneline, automatic commits left out). "
+                            "Before scoping a research ask, find the project it feeds here and answer for "
+                            "that project (rules/general/how-i-work.md § Tie work to the active project):\n"
+                            "aaaa005 Reminder copy uses the booking time zone")
+        self.assertIsNone(self.m.commits_block(self.brain, self.CONFIG, "aaaa001 autosave: snapshot b.md"))
+        self.assertIn("aaaa004", self.m.commits_block(self.brain, {"commits": {"skip": ["(bad"]}}, log))
+
+    @unittest.skipUnless(HAS_GIT, "git not on PATH")
+    def test_commits_leave_out_the_deploy_and_the_pmind_history(self):
+        def g(*args):
+            return subprocess.run(["git", "-c", "user.name=T", "-c", "user.email=t@example.com", "-C",
+                                   str(self.brain), *args], check=True, capture_output=True, text=True).stdout.strip()
+        g("init", "-q", "-b", "main")
+        for msg in ("pmind fix one", "pmind fix two", "Deploy the brain: brain/ becomes the root"):
+            g("commit", "-q", "--allow-empty", "-m", msg)
+        deploy = g("rev-parse", "HEAD")
+        g("commit", "-q", "--allow-empty", "-m", "My first note")
+        later = g("commit-tree", f"{deploy}^{{tree}}", "-p", deploy, "-m", "pmind fix three")
+        g("update-ref", "refs/remotes/upstream/main", later)
+        g("merge", "-q", "--no-edit", later)
+        t = self.m.commits_block(self.brain, {})
+        self.assertIn("My first note", t)
+        self.assertNotRegex(t, "pmind fix|Deploy the brain")
+
+    @unittest.skipUnless(HAS_GIT, "git not on PATH")
+    def test_startup_and_clear_print_both_lists_after_the_reads(self):
+        b = Brain()
+        self.addCleanup(b.cleanup)
+        for rel, text in self.FILES.items():
+            f = b.root / rel
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(text, encoding="utf-8")
+        (b.root / "brain.config.json").write_text(json.dumps(self.CONFIG), encoding="utf-8")
+        b.commit("Rules with Recurred lines")
+        for source in ("startup", "clear"):
+            out = b.run(stdin=json.dumps({"source": source}))[1]
+            self.assertIn("RECURRING CORRECTIONS, top 3", out)
+            self.assertIn("BRAIN COMMITS SINCE YESTERDAY", out)
+            self.assertIn("Rules with Recurred lines", out)
+            self.assertLess(out.index("RECURRING CORRECTIONS"), out.index("BRAIN COMMITS"))
+        full = b.run()[1]
+        self.assertLess(full.index("BRAIN COMMITS"), full.index("Then give the orientation"))
+
+    def test_not_a_git_repo_prints_no_commits(self):
+        b = Brain(git=False)
+        self.addCleanup(b.cleanup)
+        self.assertNotIn("BRAIN COMMITS", b.run()[1])
 
 
 if __name__ == "__main__":

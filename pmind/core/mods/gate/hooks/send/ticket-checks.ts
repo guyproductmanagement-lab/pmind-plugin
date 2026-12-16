@@ -114,11 +114,11 @@ export function targetDateVerdict(tool: string, call: Record<string, unknown>): 
 
 // --- Owner lines -----------------------------------------------------------------------------
 
-// Same normalization as the de-slop gate's line match: no bullet marker, no markdown marks,
-// straight quotes, one space, lower case.
+/** One line as a send would carry it: no list, quote, heading or checkbox marker, no markdown
+ *  marks, straight quotes, one space, lower case. */
 export function normLine(s: string): string {
   return s
-    .replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '')
+    .replace(/^\s*(?:(?:[-*+>]|•|#{1,6}|\d+[.)])\s+)*(?:\[[ xX]\]\s+)?/, '')
     .replace(/[*_`~>#|]+/g, ' ')
     .replace(/’/g, "'")
     .replace(/[“”]/g, '"')

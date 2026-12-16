@@ -20,9 +20,7 @@ data holds made-up paths on purpose) for:
   path      a relative markdown link, or a backticked repo path with a "/" and an extension:
             the file must exist next to the citing file, in a folder above it, or under <root>.
             Placeholders (<...>, *, {...}, $, YYYY, ...), URLs, ~, absolute and .git/ paths are
-            skipped. In a brain core/scripts/install.py made (no core/mods/), a path the copy leaves out
-            on purpose (core/installer/manifest.json "exclude": core/mods/, examples/) is in the engine
-            clone, so it passes; the engine checks every path. Backticks in .ts and .js files are template strings, not paths. A link's
+            skipped. Backticks in .ts and .js files are template strings, not paths. A link's
             label is display text: a path or § cite inside [label](target) is not checked, the
             target is.
   pull      a git pull command; brain syncs use `git fetch -q origin && git merge --ff-only '@{u}'`
@@ -49,9 +47,6 @@ import os
 import pathlib
 import re
 import sys
-
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import install  # noqa: E402  (the manifest's own matcher: what a brain's copy leaves out)
 
 SCAN_DIRS = ["mods", "scripts", ".claude", "skills", "prompts", "rules",
              "core/mods", "core/scripts", "core/skills", "core/rules"]
@@ -127,27 +122,6 @@ class Repo:
         if self.repo_root != root:
             self.bases.append((self.repo_root, names_index(self.files)))
         self._headings: dict[pathlib.Path, list[str]] = {}
-        self._engine_only = install.engine_only_test(self.repo_root)
-
-    def engine_only(self, src: pathlib.Path, target: str) -> bool:
-        """A missing target in a brain install.py made, that the copy leaves out on purpose
-        (core/mods/, examples/, docs/CONTRIBUTING.md): it lives in the engine clone, so it is no failure."""
-        target = LINE_SUFFIX_RE.sub("", target.split("#", 1)[0]).lstrip("/")
-        if not target:
-            return False
-        cands, d = [], src.parent
-        while True:
-            cands.append(d / target)
-            if d == self.root or self.root not in d.parents:
-                break
-            d = d.parent
-        cands += [base / target for base, _ in self.bases]
-        top = os.path.abspath(self.repo_root)
-        for c in cands:
-            rel = os.path.relpath(os.path.abspath(c), top).replace(os.sep, "/")
-            if not rel.startswith("../") and self._engine_only(rel):
-                return True
-        return False
 
     def resolve(self, src: pathlib.Path, target: str):
         """The file a relative path names, tried next to the citing file, in each folder above it
@@ -274,8 +248,7 @@ def check_file(repo: Repo, f: pathlib.Path) -> list[tuple[int, str, str]]:
             dest = repo.resolve(f, t)
             sec = line[i + 1:].strip()
             if dest is None:
-                if not repo.engine_only(f, t):
-                    probs.append((n, "section", f"{t} (file missing)"))
+                probs.append((n, "section", f"{t} (file missing)"))
             elif dest != "ambiguous" and dest.is_file() and not section_ok(repo.headings(dest), sec):
                 probs.append((n, "section", f"{t} § {sec[:60]}"))
         targets = set(LINK_RE.findall(line)) if is_md else set()
@@ -289,7 +262,7 @@ def check_file(repo: Repo, f: pathlib.Path) -> list[tuple[int, str, str]]:
         for t in sorted(targets):
             if skip_target(t) or not t.split("#", 1)[0] or ("/" not in t and "." not in t):
                 continue
-            if repo.resolve(f, t) is None and not repo.engine_only(f, t):
+            if repo.resolve(f, t) is None:
                 probs.append((n, "path", t))
     return probs
 
@@ -384,8 +357,7 @@ def run(root: pathlib.Path, pats: list[str], repo_root: pathlib.Path | None = No
     for rel, n, kind, target in fails:
         out(f"{rel}:{n}: {kind}: {target}")
     for p in pats:
-        # an entry for a file the brain's copy leaves out (core/mods/...) has nothing to match there
-        if p not in used and not repo._engine_only(p.split(":", 1)[0]):
+        if p not in used:
             out(f"note: ignore entry matched nothing: {p}")
     kinds: dict[str, int] = {}
     for _, _, k, _ in fails:

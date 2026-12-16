@@ -2,7 +2,7 @@
 name: research
 description: Research across the brain, team chat, tickets, meeting transcripts and the web; sourced findings only.
 color: yellow
-model: sonnet
+model: inherit
 effort: medium
 ---
 

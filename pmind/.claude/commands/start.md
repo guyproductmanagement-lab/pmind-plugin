@@ -37,8 +37,8 @@ The talking version of `core/scripts/start.py`. Same questions, same writes: the
 
 - Write to COMPANY.md or PERSONAL.md by hand in this command when Python is there; `start.py` does the writes, so the two paths never drift
 - Commit; `/save` does that
-- The extra questions under `installer_questions` (write gates, data, design, prototype, voice examples) run after the core interview when the owner says yes; `start.py` writes them too. The tools go through `/connect`; for the rest, point the owner at the file and section each question names
+- The extra questions under `installer_questions` (product and calendar, more tools, gates, decks, build, your settings) run after the core interview when the owner says yes; `start.py` writes them too. The tools go through `/connect`; for the rest, point the owner at the file and section each question names
 
 ## Learn and improve
 
-Lessons: `<brain>/.claude/commands/lessons/start.md`. Loop: [`core/skills/_learn.md`](../../core/skills/_learn.md).
+Lessons: the lessons file in this command's Skill rules row (COMPANY.md or PERSONAL.md § Skill rules), else `<brain>/.claude/commands/lessons/start.md`. Loop: [`core/skills/_learn.md`](../../core/skills/_learn.md).

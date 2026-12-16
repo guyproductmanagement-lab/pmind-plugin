@@ -2,8 +2,10 @@ core/scripts/jobs/README.md: path: logs/jobs.jsonl # written by the runner at ru
 core/skills/brain-audit/SKILL.md: path: * # sample archive move
 core/skills/*/examples.md: path: * # sample output paths
 core/skills/prototype/SKILL.md: path: knowledge/product/prototypes.md # created on first run
-core/rules/linking.md: path: * # samples of link forms
-core/mods/context/README.md: path: .pm-brain/install.json # written in the brain by core/scripts/install.py at install time
+.claude/rules/linking-and-citing.md: path: * # samples of link forms
+core/mods/context/README.md: path: .pm-brain/install.json # written in the brain by core/scripts/upgrade.py at its first upgrade
 core/rules/INDEX.md: path: local/folders.md
 core/rules/local-folders.md: path: local/folders.md
 core/rules/no-company.md: path: local/folders.md
+.claude/skills/*/SKILL.md: path: core/skills/*/lessons.md # a skill's lessons file, made at its first lesson
+core/scripts/README.md: path: .pm-brain/install.json # written at deploy, so absent from the engine repo

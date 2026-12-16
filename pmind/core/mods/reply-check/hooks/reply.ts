@@ -1,4 +1,5 @@
 import { isConfigSendTool, isReadTool } from './shared/brain-config'
+import { escapeRx, sha256Hex } from './shared/checks'
 import { prNumberRx, ticketIdRx, ticketIdSource } from './shared/tickets'
 import { S, paramList, paramRx } from './settings'
 import { type HabitCheck, checkHabits } from './turn-habits'
@@ -8,18 +9,14 @@ import { type HabitCheck, checkHabits } from './turn-habits'
 // each check's rule from config checks.<id>.rule or its row. The thresholds below are defaults.
 
 export const NO_COLOR_WORDS = 40
-export const DUMP_WORDS = 350
-export const DUMP_BULLETS = 12
-export const DUMP_SECTIONS = 3
 
 export type Hit = {
   check:
-    | 'line-cite' | 'no-color' | 'dump' | 'deslop' | 'bare-lines' | 'word-count'
-    | 'brain-only' | 'clipboard' | 'show-text' | 'parked' | 'restart-ask' | 'save-offer'
-    | 'save-point' | 'all-above' | 'before-after' | 'other-threads' | 'md-fence'
-    | 'asked-already' | 'ingest-index' | 'reask' | 'retry-denied'
-    | 'no-push' | 'many-questions' | 'number-first' | 'greeting'
-    | 'run-cost' | 'open-ids' | 'draft-receipt'
+    | 'line-cite' | 'no-color' | 'deslop' | 'bare-lines' | 'word-count'
+    | 'brain-only' | 'clipboard' | 'show-text' | 'restart-ask' | 'save-offer'
+    | 'other-threads' | 'md-fence'
+    | 'asked-already' | 'reask' | 'retry-denied'
+    | 'no-push' | 'greeting' | 'open-ids' | 'draft-receipt'
     | HabitCheck
   quote: string
   detail: string
@@ -38,12 +35,6 @@ export const proseWords = (text: string): number =>
     .replace(/`[^`\n]*`/g, ' CODE ')
     .split(/\s+/)
     .filter(w => /[\p{L}\p{N}]/u.test(w)).length
-
-export const bulletCount = (text: string): number =>
-  stripFences(text).split('\n').filter(l => /^\s*([*+-]|\d+[.)])\s+\S/.test(l)).length
-
-export const sectionCount = (text: string): number =>
-  stripFences(text).split('\n').filter(l => /^##[ \t]+\S/.test(l)).length
 
 const clip = (s: string, n = 60): string => {
   const t = s.replace(/\s+/g, ' ').trim()
@@ -91,54 +82,17 @@ export function findLineCites(text: string): Hit | undefined {
   return { check: 'line-cite', quote: found.slice(0, 3).join(', '), detail: String(found.length) }
 }
 
-// 3a and 3b.
+// 3. no-color.
 export function findFormat(text: string): Hit[] {
   const words = proseWords(text)
   const out: Hit[] = []
   if (words > NO_COLOR_WORDS && !hasHeading(text) && !hasCodeSpan(text) && !hasFence(text))
     out.push({ check: 'no-color', quote: opening(text), detail: `${words} words` })
-  const bullets = bulletCount(text)
-  // The /load orientation is multi-section by rule (`##` per section), so its sections do not count.
-  const sections = /^\s*##[ \t]+\/load\b/.test(stripFences(text)) ? 0 : sectionCount(text)
-  const why = [
-    ...(words > DUMP_WORDS ? [`${words} prose words`] : []),
-    ...(bullets > DUMP_BULLETS ? [`${bullets} bullets`] : []),
-    ...(sections >= DUMP_SECTIONS ? [`${sections} ## sections`] : []),
-  ]
-  if (why.length > 0) out.push({ check: 'dump', quote: opening(text), detail: why.join(', ') })
   return out
 }
 
-// 55. Run costs. Each sentence is read on its own; a figure counts unless it is deal money: a k, M
-// or B suffix, or a deal word within a few words of it. Fences count: a cost table is still shown.
-const MONEY = /\$\s?\d[\d,]*(?:\.\d+)?(?:\s*(?:[kKmMbB]\b|million\b|billion\b|thousand\b))?/g
-const USD = /\b\d[\d,]*(?:\.\d+)?\s*USD\b|\bUSD\s*\$?\d|\bcost[_ ]?usd\b|\busd[_ ]?cost\b/gi
-const SUFFIXED = /(?:[kKmMbB]|million|billion|thousand)$/
-const CENTS = /^\$\s?\d[\d,]*\.\d{2}$/
-const DEAL = /\b(?:ARR|ACV|MRR|TCV|deals?|contracts?|pipeline|renewals?|upsell|bookings?|quota|revenue)\b/i
-const COST_WORD = /\b(?:costs?|costing|spend|spends|spent|spending|price[ds]?|pricing|billed)\b/i
-const RUN_CONTEXT =
-  /\b(?:runs?|ran|running|agents?|subagents?|jobs?|tokens?|evals?|models?|API|Opus|Sonnet|Haiku|Claude|sessions?|batch(?:es)?|prompts?|cache)\b/i
-
-const near = (s: string, at: number, len: number, rx: RegExp, pad = 40): boolean =>
-  rx.test(s.slice(Math.max(0, at - pad), at + len + pad))
-
-export function findRunCost(text: string): Hit | undefined {
-  const found: string[] = []
-  for (const s of text.split(/(?<=[.!?;])\s+|\n/)) {
-    for (const m of s.matchAll(MONEY)) {
-      const fig = m[0].trim()
-      if (SUFFIXED.test(fig) || near(s, m.index, m[0].length, DEAL)) continue
-      if (CENTS.test(fig) || (COST_WORD.test(s) && RUN_CONTEXT.test(s))) found.push(fig)
-    }
-    for (const m of s.matchAll(USD)) if (!near(s, m.index, m[0].length, DEAL)) found.push(m[0].trim())
-  }
-  const uniq = [...new Set(found)]
-  return uniq.length === 0 ? undefined : { check: 'run-cost', quote: uniq.slice(0, 3).join(', '), detail: String(uniq.length) }
-}
-
 export function checkReply(text: string): Hit[] {
-  return [findLineCites(text), ...findFormat(text), findRunCost(text)].filter((h): h is Hit => h !== undefined)
+  return [findLineCites(text), ...findFormat(text)].filter((h): h is Hit => h !== undefined)
 }
 
 // 4. De-slop receipt before asking for a yes.
@@ -265,7 +219,7 @@ export function findBareLines(text: string): Hit | undefined {
 
 // 6. Word count before and after, when the owner's prompt asked for a tighten pass.
 // Only a real ask on text: not a word inside a path, file or mod name (mods/deslop-auto,
-// deslop_verify.py) or a code span, and "cut" only when aimed at words ("cut it", "cut this down",
+// deslop_facts.py) or a code span, and "cut" only when aimed at words ("cut it", "cut this down",
 // "cut the draft"), not "cut a ticket" or "cut scope". "fix" is never a tighten ask.
 export const TIGHTEN_ASK =
   /(?<![\w.\\-]|[\w.]\/)\b(tighten\w*|de-?slop\w*|shorten\w*|cut(?=\s+(?:it|this|that|them|these|those|the (?:text|draft|post|reply|answer|copy|words|message|section|paragraph|doc|summary))\b|\s+(?:down|back)\b|\s+by\s+\d))\b(?![-_./\\]\w)/i
@@ -305,7 +259,6 @@ export type Turn = {
   prompt?: string
   answer: string
   tools: readonly ToolRec[]
-  permissions: number
   // The last question line of the previous main-thread reply, for check 28.
   prevAsk?: string
   // A clipboard copy ran in the main loop earlier this session, for check 8.
@@ -320,7 +273,6 @@ export type Turn = {
 
 const lines = (text: string): string[] => text.split('\n').map(l => l.trim()).filter(l => l !== '')
 const lastLine = (text: string): string => lines(stripFences(text)).at(-1) ?? ''
-const endsInQuestion = (text: string): boolean => /\?\s*$/.test(text.trim())
 const commandOf = (r: ToolRec): string => (typeof r.input.command === 'string' ? r.input.command : '')
 const pathOf = (r: ToolRec): string =>
   (typeof r.input.file_path === 'string' ? r.input.file_path : '').replace(/\\/g, '/')
@@ -373,7 +325,6 @@ export function findBrainOnly(t: Turn): Hit | undefined {
 // reply's own prose says so; a quote of the owner's or a customer's words stays a quote.
 const CLIPBOARD = /\bpbcopy\b|Set-Clipboard|osascript[\s\S]*\bclipboard\b/i
 const PASTE_WORDS = /\b(paste|clipboard|copy|draft|post|message|reply text|cells?|send)\b/i
-const escapeRx = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const isDraftPath = (p: string): boolean => new RegExp(`(^|/)${escapeRx(S.draftsDir)}/`).test(p)
 
 // A prose fence counts as paste-ready only when it is plainly text to send: the two prose lines
@@ -487,28 +438,6 @@ export function findClipboard(t: Turn): Hit[] {
   return out
 }
 
-// 9. parked: a denial ends with one "Parked on permission" block. A permission prompt the owner or
-// a hook approved ran, so it parks nothing. Only denials count: classic.PermissionDenied on the main thread
-// (t.permissions), and a main-loop call that was denied and did not run later in the turn (the
-// same tool on the same command or file ran after it, as when a mod hands back a fixed command).
-const parkKey = (r: ToolRec): string => {
-  const c = commandOf(r).trim().split(/\s+/)[0] ?? ''
-  return `${r.tool}|${c}|${pathOf(r)}`
-}
-export const deniedCalls = (tools: readonly ToolRec[]): number =>
-  tools.filter((r, i) => r.denied === true && r.agentId === undefined && !tools.slice(i + 1).some(x => x.ok && x.agentId === undefined && parkKey(x) === parkKey(r))).length
-
-// detail '' : no "Parked on permission" block; 'command': the block names no command (the rule
-// says "each with its command").
-export const findParked = (t: Turn): Hit | undefined => {
-  const n = Math.max(t.permissions, deniedCalls(t.tools))
-  if (n === 0) return undefined
-  const at = t.answer.search(/parked on permission/i)
-  if (at < 0) return { check: 'parked', quote: String(n), detail: '' }
-  // The block names each parked step's exact command: a code span or a fence after the heading.
-  return /`/.test(t.answer.slice(at)) ? undefined : { check: 'parked', quote: '', detail: 'command' }
-}
-
 // 10. restart-ask: a resume or restart handed to the owner as their step: claude --continue, -c,
 // --resume, -r, /resume, /reload-plugins and a restart. Fences count: a command in a bash block
 // is the case that bites. A line that says not to (never, not, instead of) is no suggestion.
@@ -565,11 +494,10 @@ export function findRestartAsk(text: string, quoted: readonly string[] = [], pro
   return undefined
 }
 
-// 11. save-offer and save-point.
+// 11. save-offer.
 const SAVE_ASK = /\b(?:want me to|shall i|should i|ok(?:ay)? to|can i|i can)\s+(?:save|commit|push|run \/save)\b/i
 const SAVE_CMD = /(?:^|[\s`(])\/save\b/
 const SAVE_DONE = /\b(ran|saved|committed|pushed)\b/i
-export const SAVE_POINT = /\bsave point\b|\bsave (?:it |this |everything )?for later\b/i
 
 export function findSaveOffer(text: string): Hit | undefined {
   for (const line of ownProse(text).split('\n')) {
@@ -579,66 +507,6 @@ export function findSaveOffer(text: string): Hit | undefined {
     if (SAVE_CMD.test(line) && !SAVE_DONE.test(line)) return { check: 'save-offer', quote: clip(line, 50), detail: '' }
   }
   return undefined
-}
-
-export function findSavePoint(t: Turn): Hit | undefined {
-  if (t.prompt === undefined || !SAVE_POINT.test(askText(t.prompt))) return undefined
-  const n = lines(t.answer).length
-  if (n <= 3 && !endsInQuestion(t.answer)) return undefined
-  return { check: 'save-point', quote: '', detail: n > 3 ? `${n} lines` : 'a question at the end' }
-}
-
-// 12. Ingest = index, then stop: an ingest ending in a question is part of check 20, findIngestIndex.
-export const INGEST_ASK = /\bingest\b|\bwhat'?s relevant\b/i
-
-// 13 and 25. all-above: a pick list has at most six parts and ends with one more numbered option,
-// all of the above.
-// detail: the item count when the list does not end on "all of the above"; 'long' when it has
-// more than six parts. The closing "all of the above" is no part, so six parts plus it pass.
-export function findAllAbove(text: string): Hit | undefined {
-  if (!endsInQuestion(text)) return undefined
-  const list = numberedRuns(text).at(-1)
-  if (!list || list.length < 2) return undefined
-  const closed = /all of the above/i.test(list.at(-1)!)
-  const parts = closed ? list.length - 1 : list.length
-  if (parts > 6) return { check: 'all-above', quote: String(parts), detail: 'long' }
-  return closed ? undefined : { check: 'all-above', quote: clip(list.at(-1)!, 50), detail: String(list.length) }
-}
-
-// 14. before-after: proposed edits to a ticket or slides show BEFORE: and AFTER:. A proposal is still to come
-// ("I propose", "I'd change", "change it to"); "proposed" and "suggested" count only with a future
-// word, and a sentence that reports the edit done (applied, pushed, now reads) is no proposal.
-const PROPOSE =
-  /\b(propos(?:e|ing|al)|suggest(?:ing|ion)?|i'?d (?:change|rewrite|replace|edit|reword)|i (?:would|will|could) (?:change|rewrite|replace|edit|reword)|(?:change|rewrite|replace|edit|reword)s? (?:it |them |this |the \w+ )?to)\b/i
-const PAST_PROPOSE = /\b(?:proposed|suggested)\b/i
-const FUTURE = /\b(?:would|will|i'?d|i'?ll|shall|should|could|want me to|go\?|ok\?)|\?\s*$/i
-const DONE_REPORT =
-  /\b(?:applied|pushed|saved|updated|changed|rewrote|rewritten|replaced|edited|reworded|done|now reads|is in|are in|went in|made)\b/i
-const isProposal = (x: string): boolean => {
-  if (FUTURE.test(x)) return PROPOSE.test(x) || PAST_PROPOSE.test(x)
-  return PROPOSE.test(x) && !DONE_REPORT.test(x)
-}
-const EDIT_TARGET = /\b(linear|slides?|deck|tickets?|prd|descriptions?)\b/i
-
-// A summary standing in for the items: "rewrite all four to ...". Each item is shown instead.
-const ALL_N =
-  /\b(?:rewrite|rewriting|change|changing|update|updating|replace|replacing|reword|rewording)\s+all\s+(?:the\s+)?(?:two|three|four|five|six|seven|eight|nine|ten|\d+)\b/i
-
-// detail: 'summary', 'mismatch' (19: one BEFORE: per AFTER:), 'many' (3+ BEFORE: items in one
-// reply: one item per reply), or 'missing'. The first that
-// applies, in that order.
-export function findBeforeAfter(text: string): Hit | undefined {
-  const summary = sentences(text).find(x => ALL_N.test(x))
-  if (summary !== undefined) return { check: 'before-after', quote: clip(summary, 60), detail: 'summary' }
-  const own = ownProse(text)
-  const before = (own.match(/\bBEFORE:/g) ?? []).length
-  const after = (own.match(/\bAFTER:/g) ?? []).length
-  if (before > 0 && after > 0 && before !== after)
-    return { check: 'before-after', quote: `${before} BEFORE: and ${after} AFTER:`, detail: 'mismatch' }
-  if (before >= 3) return { check: 'before-after', quote: `${before} BEFORE:/AFTER: items`, detail: 'many' }
-  if (/\bBEFORE:/.test(text) && /\bAFTER:/.test(text)) return undefined
-  const s = sentences(text).find(x => isProposal(x) && EDIT_TARGET.test(x))
-  return s === undefined ? undefined : { check: 'before-after', quote: clip(s, 60), detail: 'missing' }
 }
 
 // 15. other-threads: no "still open" tail. Skipped when the owner asked what is open.
@@ -723,24 +591,6 @@ export function findAskedAlready(t: Turn): Hit | undefined {
   return undefined
 }
 
-// 20. Ingest = index, then stop: an ingest turn writes INDEX.md.
-const writesIndex = (r: ToolRec): boolean =>
-  r.ok &&
-  ((/^(Edit|Write|MultiEdit)$/.test(r.tool) && /(^|\/)INDEX\.md$/.test(pathOf(r))) ||
-    (/^(Bash|PowerShell)$/.test(r.tool) && /INDEX\.md/.test(commandOf(r)) && /(>>|>|\btee\b|sed\s+-i|\bpython3?\b|Set-Content|Add-Content)/.test(commandOf(r))))
-
-// Holds check 12 too (both read the rule Ingest = index, then stop).
-// detail: 'index' (no INDEX.md write), 'question' (the reply ended in a question), or both
-// joined by '+'. The quote is the closing question, when there is one.
-export function findIngestIndex(t: Turn): Hit | undefined {
-  if (t.prompt === undefined || !INGEST_ASK.test(askText(t.prompt))) return undefined
-  const noIndex = !t.tools.some(writesIndex)
-  const asks = /\?$/.test(lastLine(t.answer))
-  if (!noIndex && !asks) return undefined
-  const detail = [...(noIndex ? ['index'] : []), ...(asks ? ['question'] : [])].join('+')
-  return { check: 'ingest-index', quote: asks ? clip(lastLine(t.answer), 60) : '', detail }
-}
-
 // 21. reask ("one yes covers the batch"): "push to the tracker" goes out that turn; a yes is never
 // re-asked. CONFIRM_TAIL also holds "asking to send" phrases ("should I", "say the word").
 export const pushTicketRx = (): RegExp =>
@@ -792,8 +642,6 @@ export function findRetryDenied(t: Turn): Hit | undefined {
   return undefined
 }
 
-// 23. 3+ BEFORE:/AFTER: items in one reply: findBeforeAfter's 'many'.
-
 // 24. no-push: a brain edit this turn is committed and pushed this turn. Worktree
 // copies, and turns where a pull batch writes into the brain, are skipped. Only the main loop's
 // edits count: a background agent commits its own paths, and its calls land in whatever turn is
@@ -819,27 +667,6 @@ export function findNoPush(t: Turn): Hit | undefined {
   return { check: 'no-push', quote: pathOf(edit).slice(S.brainRoot.length + 1), detail: '' }
 }
 
-// 25. A pick list over six parts: findAllAbove's 'long'. 26. many-questions: the reply ends on
-// one question.
-const numberedRuns = (text: string): string[][] => {
-  const runs: string[][] = []
-  for (const line of stripFences(text).split('\n')) {
-    const m = /^\s*(\d+)[.)]\s+(\S.*)$/.exec(line)
-    if (!m) continue
-    if (m[1] === '1' || runs.length === 0) runs.push([])
-    runs.at(-1)!.push(m[2]!)
-  }
-  return runs
-}
-
-export function findManyQuestions(text: string): Hit | undefined {
-  const qs = ownProse(text)
-    .split('\n')
-    .map(l => l.trim())
-    .filter(l => /\?$/.test(l) && !/^([*+-]|\d+[.)]|#)/.test(l))
-  return qs.length >= 2 ? { check: 'many-questions', quote: clip(qs[1]!, 50), detail: String(qs.length) } : undefined
-}
-
 // 27 and 28. other-threads: an open call is raised once. The same closing question as
 // on the previous reply is a repeat.
 const qWords = (s: string): string[] => s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean)
@@ -858,15 +685,6 @@ function findRepeatAsk(t: Turn): Hit | undefined {
   if (a.size < 4 || b.size < 4) return undefined
   const shared = [...a].filter(w => b.has(w)).length
   return shared / new Set([...a, ...b]).size >= 0.8 ? { check: 'other-threads', quote: clip(now, 60), detail: 'repeat' } : undefined
-}
-
-// 29. number-first: a simple number question gets the number first, one line.
-const NUMBER_ASK = /(?:^|\n)\s*(?:how\s+(?:much|many|long|often)|what(?:'s| is) the (?:count|number|total))\b/i
-
-export function findNumberFirst(t: Turn): Hit | undefined {
-  if (t.prompt === undefined || !NUMBER_ASK.test(askText(t.prompt))) return undefined
-  const first = lines(stripFences(t.answer))[0] ?? ''
-  return /\d/.test(first) ? undefined : { check: 'number-first', quote: clip(first, 50), detail: '' }
 }
 
 // 30. greeting: messages to people open with no greeting by name.
@@ -928,44 +746,26 @@ export function checkTurn(t: Turn): Hit[] {
     findOpenIds(t),
     findBrainOnly(t),
     ...findClipboard(t),
-    findParked(t),
     findRestartAsk(t.answer, t.tools.flatMap(r => r.said ?? []), t.prompt),
     findSaveOffer(t.answer),
-    findSavePoint(t),
-    findAllAbove(t.answer),
-    findBeforeAfter(t.answer),
     findOtherThreads(t),
     findMdFence(t.answer),
     findAskedAlready(t),
-    findIngestIndex(t),
     findReask(t),
     findRetryDenied(t),
     findNoPush(t),
-    findManyQuestions(t.answer),
-    findNumberFirst(t),
     findGreeting(t.answer),
     ...checkHabits(t),
   ].filter((h): h is Hit => h !== undefined)
 }
 
 
-// 4 and draft-receipt. Receipts. Two stores share config receiptsDir:
-//   - ship.py's: <sha>.json, `{ sha, file, kind, at, checks }`, keyed on the sha256 of the shipped
-//     file's bytes (core/scripts/checks/SCHEMA.md § Logic). receiptFor in ./shared/checks reads one.
-//   - the de-slop gate's older one: <sha>.receipt with review_sha256=<sha>, and text copies in
-//     text/<sha>.txt. Kept so a receipt written before ship.py still counts.
+// 4 and draft-receipt. Receipts: ship.py's <receiptsDir>/<sha>.json, `{ sha, file, kind, at, checks }`,
+// keyed on the sha256 of the shipped file's bytes (core/scripts/checks/SCHEMA.md § Logic).
 export type ReceiptFs = {
   read: (path: string) => Promise<string | undefined>
   list: (path: string) => Promise<{ name: string; mtimeMs: number }[]>
 }
-
-export const sha256 = async (s: string): Promise<string> =>
-  [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))]
-    .map(b => b.toString(16).padStart(2, '0'))
-    .join('')
-
-const field = (receipt: string, name: string): string =>
-  receipt.split(/\r?\n/).find(l => l.startsWith(`${name}=`))?.slice(name.length + 1).trim() ?? ''
 
 const shipReceipt = async (fs: ReceiptFs, dir: string, sha: string): Promise<Record<string, unknown> | undefined> => {
   const raw = await fs.read(`${dir}/${sha}.json`)
@@ -978,32 +778,17 @@ const shipReceipt = async (fs: ReceiptFs, dir: string, sha: string): Promise<Rec
   }
 }
 
-// A receipt for this exact sha: ship.py's, or the older gate's when review_sha256 equals it.
-export const receiptOk = async (fs: ReceiptFs, dir: string, sha: string): Promise<boolean> => {
-  if ((await shipReceipt(fs, dir, sha)) !== undefined) return true
-  const r = await fs.read(`${dir}/${sha}.receipt`)
-  return r !== undefined && field(r, 'review_sha256') === sha
-}
+const receiptOk = async (fs: ReceiptFs, dir: string, sha: string): Promise<boolean> => (await shipReceipt(fs, dir, sha)) !== undefined
 
 const joinPath = (root: string, rel: string): string =>
   /^([A-Za-z]:)?\//.test(rel) ? rel : `${root.replace(/\/+$/, '')}/${rel.replace(/^\.?\//, '')}`
 
-// Whether a receipt covers this block: its exact text (with or without a final newline), a
-// section of one of the TEXT_SCAN newest receipted text copies, or a section of a file one of the
-// TEXT_SCAN newest ship.py receipts names, when that file's current sha still matches.
+// Whether a receipt covers this block: its exact text (with or without a final newline), or a
+// section of a file one of the TEXT_SCAN newest receipts names, when that file's current sha still matches.
 export async function hasReceipt(fs: ReceiptFs, dir: string, block: string, brainRoot = S.brainRoot): Promise<boolean> {
-  for (const t of [block, `${block}\n`]) if (await receiptOk(fs, dir, await sha256(t))) return true
-  const want = normDraft(block)
-  const copies = (await fs.list(`${dir}/text`))
-    .filter(e => /^[0-9a-f]{64}\.txt$/.test(e.name))
-    .sort((a, b) => b.mtimeMs - a.mtimeMs)
-    .slice(0, TEXT_SCAN)
-  for (const c of copies) {
-    const body = await fs.read(`${dir}/text/${c.name}`)
-    if (body === undefined || !normDraft(body).includes(want)) continue
-    if (await receiptOk(fs, dir, c.name.slice(0, 64))) return true
-  }
+  for (const t of [block, `${block}\n`]) if (await receiptOk(fs, dir, await sha256Hex(t))) return true
   if (brainRoot === '') return false
+  const want = normDraft(block)
   const ships = (await fs.list(dir))
     .filter(e => /^[0-9a-f]{64}\.json$/.test(e.name))
     .sort((a, b) => b.mtimeMs - a.mtimeMs)
@@ -1013,7 +798,7 @@ export async function hasReceipt(fs: ReceiptFs, dir: string, block: string, brai
     if (r === undefined || typeof r.file !== 'string') continue
     const body = await fs.read(joinPath(brainRoot, r.file))
     if (body === undefined || !normDraft(body).includes(want)) continue
-    if ((await sha256(body)) === r.sha) return true
+    if ((await sha256Hex(body)) === r.sha) return true
   }
   return false
 }
@@ -1054,8 +839,8 @@ export async function findDraftReceipt(t: Turn, fs: ReceiptFs, dir: string | und
     const have = normDraft(body)
     const quoted = blocks.filter(b => have.includes(normDraft(b)))
     if (quoted.length === 0) continue
-    if (await receiptOk(fs, dir, await sha256(body))) continue
-    // A receipt for the exact text shown (the older de-slop receipts) covers it too.
+    if (await receiptOk(fs, dir, await sha256Hex(body))) continue
+    // A receipt that covers the text shown (hasReceipt) covers it too.
     let covered = true
     for (const b of quoted) if (!(await hasReceipt(fs, dir, b))) covered = false
     if (covered) continue

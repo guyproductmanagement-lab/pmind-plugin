@@ -1,6 +1,6 @@
 # Mods
 
-Mods are Claude Code plugins with hooks: they turn rules the model can forget into checks that run on every tool call. There are 10, one plugin per folder in the brain's `core/mods/` folder (`core/mods/_template/` and `core/mods/shared/` are the starting point and the shared code, not mods). Each reads one shared config, `brain.config.json` at the brain root, generated from the config files.
+Mods are Claude Code plugins with hooks: they turn rules the model can forget into checks that run on every tool call. There are 8, one plugin per folder in the brain's `core/mods/` folder (`core/mods/_template/` and `core/mods/shared/` are the starting point and the shared code, not mods). Each reads one shared config, `brain.config.json` at the brain root, generated from the config files.
 
 ## Installing a mod
 
@@ -25,17 +25,24 @@ claude plugin install <name>@pmind                          # once per mod
   "ticketTool": { "connectorPrefix": "<mcp__...__>", "bulletMarker": "*", "noDates": true, "noAssignees": true },
   "chat": { "connectorPrefix": "<mcp__...__>", "sendTools": ["<send tool names>"] },
   "writing": { "emDashes": "allowed", "bareLines": false, "bulletPeriods": "keep", "bulletCeiling": 30, "floorPercent": 10,
-               "emoji": "none", "exclamation": "allowed", "prdHeaders": "template", "neverWords": [] },
+               "emoji": "none", "exclamation": "allowed", "prdHeaders": "template", "neverWords": [], "deslop": "always" },
+  "replies": { "callsPerQuestion": "all in one ask", "freeTextPointer": false },
+  "autonomy": { "newIdea": "save and ask" },
+  "deck": { "slides": "" },
   "index": { "maxBytes": 15360, "maxLines": 160 },
-  "fanOut": { "threshold": 8, "block": true },
+  "fanOut": { "threshold": 8, "block": false },
   "draftsDir": "drafts",
   "receiptsDir": "~/.claude/deslop-receipts"
 }
 ```
 
 - `fanOut.threshold`: solo main-thread tool calls before the context mod's fan-out nudge; `0` turns it off
-- `fanOut.block`: `true` denies one call at twice the threshold; `false` sends a second nudge instead
-- `writing`: PERSONAL.md § Writing taste and § Tightening strength; deslop.py, ship.py, deslop_verify.py and the checks.json rows (`whenConfig`, `unlessConfig`, `configWords`) read it, so taste is set there and nowhere in the engine
+- `fanOut.block`: `true` denies one call at twice the threshold; `false` or unset sends a second note instead
+- `fanOut.limit`: one sentence the fan-out note adds on how many agents may run at once, for example "Keep total machine CPU under 90%."
+- `checks.<id>.off`: `true` turns the context mod's fan-out, correction or mid-task note off, or its publish check (`artifact-publish`)
+- `autonomy.newIdea`: `build` makes the context mod's mid-task note treat a new idea as a go; `save and ask` (default) saves it and asks
+- `deck.slides`: the slide range ship.py checks a deck against (`4-5`); empty (default) checks nothing
+- `writing`: PERSONAL.md § Writing taste and § Tightening strength; deslop.py, ship.py, deslop_facts.py and the checks.json rows (`whenConfig`, `unlessConfig`, `configWords`) read it, so taste is set there and nowhere in the engine
 - The file is generated per brain and git ignores it
 
 ## make_config.py
@@ -52,11 +59,18 @@ claude plugin install <name>@pmind                          # once per mod
 | `testAccounts` | company/data.md § Test accounts to exclude (the table COMPANY.md's "Test accounts to exclude from metrics" line points at); the gate denies a shared data file row naming one. None listed: that check is off |
 | `gate.data.sourceBreaks` | company/data.md § Data source breaks, one ``- <YYYY-MM-DD>: `<files word>` <what changed>`` line per break; the gate warns when a shared data CSV whose path holds the word spans the date. None listed: that check is off |
 | `paths.productTerms` | COMPANY.md § Company "Product terms file" (default `company/product-terms.md`), read by the names check |
-| `ticketTool` | COMPANY.md § Work tools, "Tickets and projects"; the bullet marker from COMPANY.md § Ticket defaults (a brain set up before that line existed falls back to a "Bullet marker" line in PERSONAL.md § Writing taste); `noDates` and `noAssignees` from § Write gates |
+| `ticketTool` | COMPANY.md § Work tools, "Tickets and projects"; the bullet marker from COMPANY.md § Ticket defaults (a brain set up before that line existed falls back to a "Bullet marker in the ticket tool" line in PERSONAL.md § Writing taste); `noDates` and `noAssignees` from § Write gates |
 | `chat` | COMPANY.md § Work tools, "Team chat" |
 | `writing` | PERSONAL.md § Writing taste and § Tightening strength; the gate and reply-check mods read it through the checks.json rows, the gate PRD check reads `prdHeaders`. `ticketTool.bulletMarker` is read by `core/scripts/ship.py` for the ticket kind |
 | `index` | `.claude/rules/index-cap.md` |
-| `fanOut`, `draftsDir`, `receiptsDir` | defaults |
+| `replies` | PERSONAL.md § Replies: Calls per question, Free-text pointer in questions; for a check row's `whenConfig` |
+| `autonomy` | PERSONAL.md § Autonomy setting, New idea mid-session (`build` only under Act and tell) |
+| `deck` | company/deck.md § Deck look, Slide count for a meeting deck, as `lo-hi` |
+| `fanOut` | PERSONAL.md § Agents: Fan-out threshold, Fan-out limit, Fan-out deny at twice the threshold |
+| `gate` | COMPANY.md § Gate (a Key and Value table of dotted keys, plus its `### Ticket wording` table), then PERSONAL.md § Gate over it: the gate mod's own values |
+| `draftsDir`, `receiptsDir` | defaults |
+
+The other keys (`layers`, `rulesRoots`, `agentLines`, `deniedAgentTypes`, `replyExamples`, `titles`, `private`, `machines`, `paths`, `repos`, `generatedFiles`, `locks`, `ticketPrefixes`, `templates`, `checks`, `agentColors`, `browser`, `commits`, `fires`) and the setting each comes from are listed in the header of `core/scripts/make_config.py`.
 
 - A `<...>` placeholder or `none` counts as unset and takes the default
 - Chat tools: Slack, Teams, Google Chat, Discord and Mattermost map to a connector prefix
@@ -87,7 +101,7 @@ Every mod finds the file the same way, first hit wins:
 1. `PM_BRAIN_CONFIG`, a path to the file
 2. `BRAIN_CONFIG`, a path to the file
 3. `brain.config.json` in the session folder or a folder above it
-4. `~/.claude/pm-brain.json`, the pointer `{ "brainConfig": "<path>" }` that `make_config.py --register` writes
+4. `pm-brain.json`, the pointer `{ "brainConfig": "<path>" }` that `make_config.py --register` writes to `~/.claude`. A mod looks in Claude Code's config folder first: `PM_BRAIN_HOME/.claude` when set, else `CLAUDE_CONFIG_DIR`; then `~/.claude`
 
 - A variable that names a missing file is skipped
 - No file, or one that does not parse: the mod passes every call and shows one hint to run `core/scripts/make_config.py`
@@ -100,16 +114,14 @@ Every mod finds the file the same way, first hit wins:
 | --- | --- |
 | [gate](../core/mods/gate/README.md) | One door before every tool call, every value from `brain.config.json`: the lock table (sends, deletes, history rewrites, private files), denied agent types, write gates, and the send door (ticket guard, PRD checks, a ship receipt on any send of draft text) |
 | [reply-check](../core/mods/reply-check/README.md) | Checks each main-thread reply at turn end and each question dialog against the check rows; a short list of hard rules blocks once, the rest warn on the next prompt |
-| [context](../core/mods/context/README.md) | What the model reads, never what it may do: rules whose `loads_on` glob matches a touched file, agent lines on each subagent start, the fan-out nudge, the gate picker, and the brain pull at session start |
+| [context](../core/mods/context/README.md) | What the model reads, never what it may do: rules whose `loads_on` glob matches a touched file, agent lines on each subagent start, the fan-out nudge, the gate picker and the publish check (an ask before a first publish or a sharing change); the brain pull at session start is `core/scripts/startup.py`'s |
 | [command-fixes](../core/mods/command-fixes/README.md) | Rewrites known-bad shell commands before they run, such as BSD `sed -i` on the Mac or `clip.exe` in Git Bash |
 | [auto-title](../core/mods/auto-title/README.md) | Names an untitled session from its first prompt, then renames it when the work moves on; a title you set stays |
-| my-messages | Frames each message you typed, and your answers to question dialogs, with the time you sent it |
 | [next-steps](../core/mods/next-steps/README.md) | Suggests up to three next prompts after each turn; press 1, 2 or 3 to put one in the prompt box |
-| tab-status | Colours each terminal tab by Claude's state: running, needs your OK, input required, done. Works only in the cmux (Mac) or wmux (Windows) terminal; elsewhere it does nothing |
-| agents-pane | An Agents pane listing every agent of the session with its status, type, goal and time, plus the open items from the waiting list |
+| [agents-pane](../core/mods/agents-pane/README.md) | An Agents pane listing every agent of the session with its status, type, goal and time, and type colours on the band and Agent rows |
 | [save-check](../core/mods/save-check/README.md) | A line above the prompt showing whether the brain and your other repos are committed and pushed; `/saved` for details |
 
-Files mods keep under `~/.claude`: `mod-fires/` (one line per check that fired, most mods), `state/gate/` (the gate's send state), `permission-watch/` (the gate's log of permission dialogs) and `deslop-receipts/` (ship receipts, `receiptsDir`). Delete them by hand after removing the mods. `core/scripts/ship.py` and `core/scripts/artifact_gate.py` log their fires inside the brain instead, under `.pm-brain/mod-fires/` (gitignored). Config `meetingLinks` (under `overrides`) lists regexes for meeting links whose first group is the meeting id; the default matches `meeting:<id>`.
+Files mods keep under `~/.claude`: `state/gate/` (the gate's send state), `permission-watch/` (the gate's log of permission dialogs) and `deslop-receipts/` (ship receipts, `receiptsDir`). Delete them by hand after removing the mods. Fire logs (one line per check that fired: the mods, `core/scripts/ship.py` and `core/scripts/artifact_gate.py`) go to config `fires.dir`, else `<brain>/.pm-brain/mod-fires/` (gitignored); with no config found, nothing is logged. Config `meetingLinks` (under `overrides`) lists regexes for meeting links whose first group is the meeting id; the default matches `meeting:<id>`.
 
 ## Ship receipts
 
@@ -119,4 +131,5 @@ A receipt is `<receiptsDir>/<sha256>.json`, written by `core/scripts/ship.py` wh
 
 - Fail closed only on the gated action; any internal error passes unrelated calls
 - Every mod has tests, and its version is bumped on every change
+- A fix to a mod that shows brain data is checked by running its parser on today's real file and confirming the expected change shows; a passing fixture test is not enough
 - No company names, paths or people in mod code: everything company-specific comes from `brain.config.json`

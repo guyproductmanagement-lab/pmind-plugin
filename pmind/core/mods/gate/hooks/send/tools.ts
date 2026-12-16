@@ -1,12 +1,12 @@
 import { isReadTool, section, strings, toolSuffix, toolWords } from '../shared/brain-config'
 import { config, gateKeys } from '../data'
+import { escapeRx as esc } from '../shared/checks'
 
 // Which tool a call is, for the send door: the ticket tool (config ticketTool.connectorPrefix),
 // the chat (chat.connectorPrefix, chat.sendTools), the other send tools (gate.sendTools) and the
 // write gates (writeGates.ask, writeGates.deny). Every name comes from config; a missing key
 // matches nothing.
 
-const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /** A connector prefix from config, '' when unset or a placeholder. */
 export const prefixOf = (key: 'ticketTool' | 'chat'): string => {

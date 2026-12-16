@@ -13,16 +13,16 @@ What to say, and what runs. Terms such as task type: [the overview](./how-it-wor
 | "gates", `/gates` | Each gate's state; turn one on, off or later |
 | "here's a call transcript", "ingest this", `/ingest` | Copy to `source/`, digest, route each point (task type A) |
 | "prep my 1:1 with X", `/prep` | What to raise, ask and watch for; read-only |
-| "weekly review", `/review` | Nine-check sweep (stale files and evidence, hypothesis and decision hygiene, cadence, promote and archive candidates, promises due or done, launch watches due, old drafts), dated report in `drafts/`, safe fixes |
+| "weekly review", `/review` | Ten-check sweep (stale files and evidence, hypothesis and decision hygiene, cadence, promote and archive candidates, promises due or done, launch watches due, old drafts, fixes already shipped), dated report in `drafts/`, safe fixes |
 | "ideas for X", `/ideate` | Solution directions traced to evidence, checked against strategy |
-| "risk scan", "what could kill this", `/risk` | Five-area scan, stubs for uncovered risks (`discovery` skill § E) |
+| "risk scan", "what could kill this" | Five-area scan, stubs for uncovered risks (`/hypothesize`, risk scan mode) |
 | "hypothesize", "why did X drop", `/hypothesize` | Open or refresh the hypothesis file (`discovery` skill § E) |
 | "walk me through the case for X" | Synthesis from what is ingested (task type B) |
-| "let's decide X", "log the decision", `/decide` | Decision record from `decisions/_SCHEMA.md`, sign-off asked (`prioritize` skill § B) |
-| "plan this objective", `/plan` | Discovery plan in six blocks (`metrics` skill § B) |
+| "let's decide X", "log the decision" | Decision record from `decisions/_SCHEMA.md`, sign-off asked (`prioritize` skill § B) |
+| "plan this objective" | Discovery plan in six blocks (`metrics` skill § B) |
 | "break the PRD into tickets", `/tickets` | Issues split from a PRD that passed the stress test, shown as a draft, written to the ticket tool only on your yes |
 | "publish the PRD", "put it in Notion", `/publish` | A finished draft as a page in your docs tool, only on your yes; the page link recorded back in the brain |
-| "stress test this PRD / deck / changelog" | `stress` skill, matching checks file |
+| "stress test this PRD / deck / changelog / analysis" | `stress` skill, matching checks file |
 | "fix the holes" | `stress` skill, step 7 |
 | "draft a post" | `slack-post` skill |
 | "draft my weekly update", "status update" | `slack-post` skill § Weekly update: shipped, in progress, blocked, asks; a draft, sent only on your yes |
@@ -45,7 +45,7 @@ What to say, and what runs. Terms such as task type: [the overview](./how-it-wor
 | "run the tests", `/selftest` | `core/scripts/selftest.sh`: one pass/fail table |
 | "schedule a job" | [`../core/scripts/jobs/README.md`](../core/scripts/jobs/README.md) |
 
-## A week, roughly
+## A week
 
 - Once: `core/scripts/start.py` asks the setup questions after the clone; `/start` reruns them, `/connect` names your tools
 - Every session: `/load`, work, `/save`
@@ -59,5 +59,5 @@ What to say, and what runs. Terms such as task type: [the overview](./how-it-wor
 - On request: `brain-audit`
 - Every write under `knowledge/` or `decisions/`: the provenance hook checks the title and evidence tags ([`../.claude/hooks/validate_brain_file.py`](../.claude/hooks/validate_brain_file.py))
 - Keeping the brain small over time: [`system-evolution.md`](./system-evolution.md)
-- Sharing a copy: share a fresh copy, never this folder: keep your term list in `local/leak-terms.txt` (git ignores `local/`, and the scan reads it) and leave `company/leak-terms.txt` (and `personal/leak-terms.txt`) blank, commit, then run `py -3 core/scripts/share_copy.py <new folder>` (`python3` on Mac and Linux). It writes your committed files as one commit with no history, no `local/` and nothing git ignores, and runs `--share` on the copy with your term list. A git copy of this folder (a push, a clone, a zip) carries every commit, and the first ones hold the filled term list and your setup answers. The daily `/selftest` only warns on hits in your own folders ([`install.md`](./install.md) § Tests and selftest)
+- Sharing a copy: share a fresh copy from `core/scripts/share_copy.py`, never this folder ([`install.md`](./install.md) § Tests and selftest)
 - Changing the shared files to send back upstream: work in a separate clone that holds no company data. The `engleaks` step of `bash core/scripts/selftest.sh` fails on any name from a private term list in a file outside `archive/`. It reads the list from `local/leak-terms.txt` (git ignores `local/`) or from the brain the `PM_BRAIN` folder names; with neither it skips. Never write the terms into a tracked file

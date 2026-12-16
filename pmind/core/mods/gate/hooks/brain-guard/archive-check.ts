@@ -11,11 +11,11 @@ export { brainRoots, slash } from './paths'
 //   their canonical file and source/ links get retargeted (link target only).
 // - A `git commit` in the brain whose new commit archives drafts (a rename
 //   drafts/ -> archive/, or adds under archive/ with deletes
-//   under drafts/) and does not touch knowledge/org/work-log.md: says to log
-//   the dated line. Only a commit made in the last 2 minutes is read, so a
+//   under drafts/) and does not touch archive/README.md: says to log the dated
+//   line in its § Log. Only a commit made in the last 2 minutes is read, so a
 //   failed commit never re-warns on an older one.
 
-export const WORK_LOG = 'knowledge/org/work-log.md'
+export const ARCHIVE_LOG = 'archive/README.md'
 const RECENT_MS = 120_000
 
 // Git Bash drive paths (/e/repos/x, /c/Users) as native Windows paths (E:/repos/x), so native git can cd there.
@@ -69,7 +69,7 @@ export const commitDir = (cmd: string, cwd: string, home: string): string => {
   return nativePath(cds.length ? tilde(unq(cds[cds.length - 1]![1]!)) : cwd)
 }
 
-// From `git show --name-status -M --format=` output: the archived paths, and whether the work log changed.
+// From `git show --name-status -M --format=` output: the archived paths, and whether the archive log changed.
 // A repo path in an archive: archive/ at the top, or the older drafts-archive/.
 const isArchived = (p: string) => p.startsWith('archive/') || p.startsWith('drafts-archive/')
 
@@ -80,9 +80,9 @@ export function archivedInCommit(nameStatus: string): { archived: string[]; logg
   let logged = false
   for (const line of nameStatus.split('\n')) {
     const f = line.split('\t').map(slash)
-    if (f.some(p => p === WORK_LOG)) logged = true
+    if (f.some(p => p === ARCHIVE_LOG)) logged = true
     if (/^R/.test(f[0]!) && f[1]?.startsWith('drafts/') && f[2] !== undefined && isArchived(f[2])) archived.push(f[2])
-    if (f[0] === 'A' && f[1] !== undefined && isArchived(f[1])) added.push(f[1])
+    if (f[0] === 'A' && f[1] !== undefined && f[1] !== ARCHIVE_LOG && isArchived(f[1])) added.push(f[1])
     if (f[0] === 'D' && f[1]?.startsWith('drafts/')) deleted = true
   }
   if (deleted) archived.push(...added)
@@ -108,8 +108,8 @@ export function moveNote(hits: Map<string, string[]>): string {
 
 export function commitNote(archived: string[]): string {
   return (
-    `archive-check: the last commit archived ${archived.length} draft path${archived.length === 1 ? '' : 's'} with no line in ${WORK_LOG}. ` +
-    'Archive done work with one dated work-log line in the same commit (.claude/rules/drafts-and-archiving.md); add it now and commit:\n' +
+    `archive-check: the last commit archived ${archived.length} draft path${archived.length === 1 ? '' : 's'} with no line in ${ARCHIVE_LOG} § Log. ` +
+    'Log each archive move with one dated line there in the same commit: what moved, where it lives now (.claude/rules/drafts-and-archiving.md); add it now and commit:\n' +
     archived.slice(0, 10).map(p => `  - ${p}`).join('\n')
   )
 }

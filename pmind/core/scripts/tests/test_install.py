@@ -12,126 +12,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from _fixture import ENGINE, EXCLUDED, make_engine, read, run, template, write  # noqa: E402
-
-
-class InstallTest(unittest.TestCase):
-    def setUp(self):
-        self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="pm-brain-install-"))
-        self.engine = make_engine(self.tmp / "engine")
-        self.brain = self.tmp / "brain"
-
-    def tearDown(self):
-        shutil.rmtree(self.tmp, ignore_errors=True)
-
-    def install(self, *extra):
-        return run("install.py", self.brain, "--engine", self.engine, *extra)
-
-    def test_copies_only_what_a_brain_needs(self):
-        code, out, err = self.install("--no-start")
-        self.assertEqual(code, 0, err)
-        for rel in ["CLAUDE.md", "INDEX.md", "core/VERSION", "core/rules/a.md", "core/skills/stress/SKILL.md",
-                    "core/installer/questions.json", "core/installer/manifest.json", "core/scripts/start.py", "core/evals/run_evals.py"]:
-            self.assertTrue((self.brain / rel).is_file(), rel)
-        for rel in EXCLUDED:
-            self.assertFalse((self.brain / rel).exists(), rel)
-        self.assertIn("Next steps", out)
-        self.assertIn("it loads by itself", out)  # no /load to type; --claude-home is optional
-        self.assertNotIn("run /load", out)
-
-    def test_writes_install_record(self):
-        self.install("--no-start")
-        state = json.loads(read(self.brain / ".pm-brain/install.json"))
-        self.assertEqual(state["engine_version"], "0.1.0")
-        for rel in ("AGENTS.md", "CLAUDE.md", "GEMINI.md"):  # engine-owned: upgrade.py updates them
-            self.assertIn(rel, state["files"])
-        self.assertIn("company/COMPANY.md", state["seeds"])
-        self.assertIn("core/skills/stress/lessons.md", state["seeds"])
-        self.assertNotIn("core/skills/stress/lessons.md", state["files"])
-        self.assertIn("backups/", read(self.brain / ".pm-brain/.gitignore"))
-
-    def test_runs_start_with_answers(self):
-        answers = self.tmp / "a.json"
-        write(answers, json.dumps({"company.name": "Acme Notes", "me.name": "Sam"}))
-        code, out, err = self.install("--answers", answers)
-        self.assertEqual(code, 0, err + out)
-        self.assertIn("- Name: Acme Notes", read(self.brain / "company/COMPANY.md"))
-        self.assertIn("Acme Notes", read(self.brain / "company/leak-terms.txt"))
-        self.assertIn("now running the setup interview, core/scripts/start.py, once", out)
-        self.assertIn("--no-start", out)
-        self.assertIn("the setup interview ran", out)
-
-    def test_no_start_says_how_to_run_it_later(self):
-        code, out, err = self.install("--no-start")
-        self.assertEqual(code, 0, err)
-        self.assertIn("no setup interview (--no-start)", out)
-        self.assertNotIn("now running the setup interview", out)
-
-    def test_force_backs_up_every_file_it_replaces(self):
-        self.install("--no-start")
-        write(self.brain / "company/COMPANY.md", "# Company config\n\nmine\n")
-        write(self.brain / "CLAUDE.md", "# my CLAUDE.md\n")
-        first = json.loads(read(self.brain / ".pm-brain/install.json"))
-        code, out, err = self.install("--no-start", "--force")
-        self.assertEqual(code, 0, err)
-        self.assertIn("already a brain", out)
-        self.assertIn("upgrade.py", out)
-        backups = self.brain / ".pm-brain/backups"
-        self.assertEqual(read(next(backups.rglob("COMPANY.md"))), "# Company config\n\nmine\n")
-        self.assertEqual(read(next(backups.rglob("CLAUDE.md"))), "# my CLAUDE.md\n")
-        self.assertEqual(len(list(backups.rglob("install.json"))), 1)
-        self.assertNotIn("mine", read(self.brain / "company/COMPANY.md"))
-        state = json.loads(read(self.brain / ".pm-brain/install.json"))
-        self.assertEqual(state["history"][0], first["history"][0])
-        self.assertEqual(state["history"][-1]["action"], "install --force")
-
-    def test_force_dry_run_names_the_backup_and_writes_nothing(self):
-        self.install("--no-start")
-        write(self.brain / "CLAUDE.md", "# my CLAUDE.md\n")
-        code, out, _ = self.install("--no-start", "--force", "--dry-run")
-        self.assertEqual(code, 0)
-        self.assertIn("each is first copied to", out)
-        self.assertFalse((self.brain / ".pm-brain/backups").exists())
-        self.assertEqual(read(self.brain / "CLAUDE.md"), "# my CLAUDE.md\n")
-
-    def test_stress_run_log_and_checks_are_owner_owned(self):
-        self.install("--no-start")
-        state = json.loads(read(self.brain / ".pm-brain/install.json"))
-        for rel in ["core/skills/stress/runs.md", "core/skills/stress/checks/reader.md"]:
-            self.assertIn(rel, state["seeds"])
-            self.assertNotIn(rel, state["files"])
-
-    def test_dry_run_writes_nothing(self):
-        code, out, _ = self.install("--dry-run")
-        self.assertEqual(code, 0)
-        self.assertIn("Dry run", out)
-        self.assertFalse(self.brain.exists())
-
-    def test_refuses_to_overwrite(self):
-        write(self.brain / "CLAUDE.md", "mine\n")
-        code, _, err = self.install("--no-start")
-        self.assertEqual(code, 2)
-        self.assertIn("CLAUDE.md", err)
-        self.assertEqual(read(self.brain / "CLAUDE.md"), "mine\n")
-
-    def test_keeps_documents_to_migrate(self):
-        write(self.brain / "old-spec.md", "spec\n")
-        code, _, err = self.install("--no-start")
-        self.assertEqual(code, 0, err)
-        self.assertEqual(read(self.brain / "old-spec.md"), "spec\n")
-
-    def test_target_inside_engine_is_refused(self):
-        code, _, err = run("install.py", self.engine / "nested", "--engine", self.engine, "--no-start")
-        self.assertEqual(code, 2)
-
-    def test_real_engine_copy_leaves_out_engine_only_files(self):
-        code, out, err = run("install.py", self.brain, "--dry-run")
-        self.assertEqual(code, 0, err)
-        tops = set(re.findall(r"^  (\S+)\s+\d+$", out, re.M))
-        for top in ["examples", "mods", ".github", ".claude-plugin", "CONTRIBUTING.md", ".git"]:
-            self.assertNotIn(top, tops)
-        for top in ["AGENTS.md", ".claude", "core", "company"]:
-            self.assertIn(top, tops)
+from _fixture import ENGINE, make_brain, make_engine, read, run, template, write  # noqa: E402
 
 
 class ClaudeHomeTest(unittest.TestCase):
@@ -139,7 +20,7 @@ class ClaudeHomeTest(unittest.TestCase):
         self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="pm-brain-home-"))
         engine = make_engine(self.tmp / "engine")
         self.brain = self.tmp / "brain"
-        run("install.py", self.brain, "--engine", engine, "--no-start")
+        make_brain(engine, self.brain)
         self.home = self.tmp / "home"
         self.claude = self.home / ".claude"
 
@@ -173,7 +54,7 @@ class ClaudeHomeTest(unittest.TestCase):
         (self.brain / "AGENTS.md").unlink()
         code, out, err = self.raw_install("--yes")
         self.assertEqual(code, 2)
-        self.assertIn("no AGENTS.md or CLAUDE.md", err)
+        self.assertIn("no AGENTS.md", err)
 
     def test_yes_writes_and_records_consent(self):
         code, out, err = self.raw_install("--yes")
@@ -254,42 +135,6 @@ class ClaudeHomeTest(unittest.TestCase):
         self.assertIn(f"Read `{src}/SKILL.md` on disk and follow it.", text)
         self.assertIn(f"Log lessons in `{src}/lessons.md`", text)
         self.assertLess(len(text.splitlines()), 10)
-
-    def test_full_copy_from_an_earlier_install_becomes_a_stub(self):
-        self.home_install()
-        key = self.brain.resolve().as_posix()
-        rec_path = self.claude / "pm-brain-installs.json"
-        mod = load_install()
-        for name, edit in [("notes", False), ("stress", True)]:
-            folder = self.claude / "skills" / name
-            shutil.rmtree(folder)
-            shutil.copytree(self.brain / "core" / "skills" / name, folder)
-            rec = json.loads(read(rec_path))
-            items = rec["brains"][key]["items"]
-            items.pop(f"skills/{name}/SKILL.md")
-            items[f"skills/{name}"] = {"kind": "dir", "sha256": mod.digest_dir(folder)}
-            write(rec_path, json.dumps(rec))
-            if edit:
-                write(folder / "lessons.md", "- a lesson logged in the copy\n")
-        code, out, err = self.home_install()
-        self.assertEqual(code, 0, err)
-        self.assertRegex(out, r"migrate\s+skills/notes/SKILL.md")
-        self.assertRegex(out, r"migrate\s+skills/stress/SKILL.md.*backed up")
-        for name in ["notes", "stress"]:
-            self.assertEqual([p.name for p in (self.claude / "skills" / name).iterdir()], ["SKILL.md"])
-            self.assertIn("on disk and follow it", read(self.claude / "skills" / name / "SKILL.md"))
-        kept = list((self.claude / "pm-brain-backups").rglob("stress/lessons.md"))
-        self.assertEqual([read(k) for k in kept], ["- a lesson logged in the copy\n"])
-        self.assertFalse(list((self.claude / "pm-brain-backups").rglob("notes")))
-        items = json.loads(read(rec_path))["brains"][key]["items"]
-        self.assertNotIn("skills/notes", items)
-        self.assertNotIn("skills/stress", items)
-        self.assertEqual(items["skills/notes/SKILL.md"]["kind"], "file")
-        code, out, _ = self.home_install()
-        self.assertIn("everything current", out)
-        code, out, _ = run("uninstall.py", "--brain", self.brain, "--home", self.home)
-        self.assertEqual(code, 0)
-        self.assertFalse((self.claude / "skills/notes/SKILL.md").exists())
 
     def test_brain_skill_change_updates_its_stub(self):
         self.home_install()

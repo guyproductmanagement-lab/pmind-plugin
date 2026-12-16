@@ -17,16 +17,16 @@ Default order, until the owner's own examples say otherwise:
 
 ## Weekly update
 
-- Fixed order: Shipped, In progress, Blocked, Asks, then one metric when the owner tracks one
+- Default order, until a weekly update in voice-examples.md says otherwise: Shipped, In progress, Blocked, Asks, then one metric when the owner tracks one
 - Section names are plain lines; bold per PERSONAL.md § Writing taste, Bold
 - One line per item; a section with nothing in it is left out
 - Sources and the shape: `core/skills/slack-post/SKILL.md` § Weekly update
 
 ## Voice
 
-- First person: "I checked", "My suggestion"; "we" for the company
-- Say how the work was done, honestly
-- Admit gaps
+- Voice comes from personal/voice-examples.md. With no examples there, the default is: first person ("I checked"), "we" for the company, say how the work was done, admit gaps
+- In the owner's voice, claim only what the owner did: before any first-person verb (read, checked, reviewed, went through), check the owner did it. The brain's work is "we". Owning a file is not having written it.
+- Never cite where a fact is recorded ("marked Lost in the tracker", "per the sales post"); state the fact. Saying what you checked and how (announcement step 5) stays.
 - Numbers carry the problem; no adjectives doing the work
 - Posts stay plain, not chatty
 - Emoji and exclamation marks per PERSONAL.md § Writing taste
@@ -39,10 +39,11 @@ Default order, until the owner's own examples say otherwise:
 - Bold per PERSONAL.md § Writing taste, Bold
 - Ends on the last point, or on the § Chat posts Sign-off; no closing invite
 - Times in the § Chat posts Times format
+- Dates in the § Chat posts `Dates:` format: `as the reader writes them` (default, or no row), `weekday and ordinal` ("Monday the 18th") or `ISO` (2026-05-18)
 - Reply deadlines in announcements per § Chat posts
 - Never pick or name a channel unless the owner does
 
 ## What fails
 
-- A short stack of claims with no "what I did" and a bare "comment there"
-- Assistant cadence: "First pass, X: Y" fragments
+- An ask with no line on what was done first (default voice; a post in voice-examples.md wins)
+- Label: value fragments in place of full sentences

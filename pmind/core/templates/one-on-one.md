@@ -18,7 +18,6 @@ My questions:
 - Then any `strategy.md` tension near their concerns
 - Pull from the brain's open threads plus recent chat and tickets
 - A risk finding goes in only as an ask, an owed item or a question
-- Never ask how to split agenda minutes
 - Career or personal talks: warm talking points, no files or evidence
 
 Engineering lead 1:1, talking points in order:

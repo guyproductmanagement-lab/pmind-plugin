@@ -40,6 +40,8 @@ Read by the `data-pull` skill and the `prod-pull` agent before any query. Fill e
 
 - Filter form: <e.g. `AND account_id NOT IN (...)` on the table's own account column>
 - Also exclude: <staff users inside customer accounts, by a non-personal rule such as an email domain / none>
+- Environment filter: none
+<!-- When staging and production share one analytics project: the environment property and its production value, e.g. `environment = production`. Every analytics query filters on it, and a count without it is suspect. none (default): no filter. -->
 
 ## Data source breaks
 
@@ -52,3 +54,12 @@ Read by the `data-pull` skill and the `prod-pull` agent before any query. Fill e
 | --- | --- | --- |
 | <product analytics tool> | <sessions, page use> | <only from its metric API, never from AI summaries> |
 | <feature-flag tool> | <flag state, rollout share> | <live state only> |
+
+## Pull and readout settings
+
+- Reuse a pull up to: 7 days
+<!-- A pull of the same definition newer than this answers the question again (the data-pull skill, step 2). -->
+- Sample-ratio check: 10% off the planned split
+<!-- Experiment arms whose exposure fails this test against the planned split: the readout may be broken (data-pull readout, analysis check 6). 10% off the planned split (default): an arm further than this share from its planned exposure fails. Or a chi-square test, e.g. "chi-square p < 0.001", the standard sample-ratio test: the readout works the p-value out from the exposure counts. -->
+- Stuck-query check every: 0
+<!-- 0 (default): off. Or a span, e.g. 10 minutes: while a pull runs, list the running queries with their elapsed time this often and report a stuck one; never kill it (the prod-pull agent). -->

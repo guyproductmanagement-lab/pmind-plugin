@@ -3,7 +3,8 @@ import { expect, test, type Engine } from 'claude-code/testing'
 import { BLOCK_TIER, blocks, tierIdOf } from '../hooks/tiers'
 import { BLOCK_ROWS } from '../hooks/vocab'
 import { ROW_ID } from '../hooks/notes'
-import { findDraftReceipt, sha256, type ReceiptFs, type Turn } from '../hooks/reply'
+import { findDraftReceipt, type ReceiptFs, type Turn } from '../hooks/reply'
+import { sha256Hex as sha256 } from '../hooks/shared/checks'
 import { BRAIN, HOME, ROWS, mountBrain } from './fixture'
 
 // The block tier is exactly BLOCK_TIER (em dash, spaced hyphen, a word ruled out with blocks: true,
@@ -13,7 +14,7 @@ import { BRAIN, HOME, ROWS, mountBrain } from './fixture'
 
 test('the block tier is exactly those five checks plus draft-receipt', () => {
   expect([...BLOCK_TIER].sort()).toEqual(['banned-word', 'bare ticket id', 'deslop', 'draft-receipt', 'em-dash', 'open-ids', 'spaced-hyphen'])
-  expect([...BLOCK_ROWS].sort()).toEqual(['bare-ticket-id', 'draft-receipt', 'em-dash', 'vocab-ruled-out'])
+  expect([...BLOCK_ROWS].sort()).toEqual(['bare-ticket-id', 'draft-receipt', 'em-dash', 'never-words', 'vocab-ruled-out'])
 })
 
 test('every code check outside the tier warns, and the rows that block map into the tier', () => {
@@ -26,6 +27,12 @@ test('every code check outside the tier warns, and the rows that block map into 
   }
   // A warn row of a block id stays a warn (vocab rows with blocks: false).
   expect(ROWS.some(r => r.id === 'vocab-ruled-out' && r.tiers.reply === 'warn')).toBe(true)
+})
+
+test("the template's never-words row blocks as a banned word, like its alias vocab-ruled-out", () => {
+  expect(tierIdOf('never-words', '')).toBe('banned-word')
+  expect(tierIdOf('vocab-ruled-out', '')).toBe('banned-word')
+  expect(BLOCK_ROWS.has('never-words')).toBe(true)
 })
 
 // draft-receipt, keyed on ship.py receipts (<receiptsDir>/<sha>.json, scripts/checks/SCHEMA.md).
@@ -42,7 +49,7 @@ const shipReceipt = async (text: string, file: string) => {
   const sha = await sha256(text)
   return { [`${DIR}/${sha}.json`]: JSON.stringify({ sha, file, kind: 'post', at: '2026-11-29T10:00:00Z', checks: {} }) }
 }
-const T = (answer: string, extra: Partial<Turn> = {}): Turn => ({ answer, tools: [], permissions: 0, ...extra })
+const T = (answer: string, extra: Partial<Turn> = {}): Turn => ({ answer, tools: [], ...extra })
 const read = { tool: 'Read', input: { file_path: DRAFT_FILE }, ok: true }
 
 test('draft-receipt: text quoted from a drafts file with no receipt for its current sha is a hit', async () => {
@@ -99,7 +106,7 @@ test('hook: draft text with no receipt blocks the Stop once and logs a block fir
   const r = await stop($, answer)
   expect(r.block).toContain('no ship.py receipt for its current text')
   expect((await stop($, answer)).block).toBeUndefined()
-  const log = files[`${HOME}/.claude/mod-fires/2026-11.jsonl`]!.trim().split('\n').map(l => JSON.parse(l))
+  const log = files[`${BRAIN}/.pm-brain/mod-fires/2026-11.jsonl`]!.trim().split('\n').map(l => JSON.parse(l))
   expect(log.find(l => l.check === 'draft-receipt')).toMatchObject({ mod: 'reply-check', answer: 'block', rule: 'person/rules/writing/voice.md § De-slop' })
 })
 
@@ -108,6 +115,6 @@ test('hook: a warn-tier hit never blocks the Stop and logs a warn fire', async (
   world(on, files)
   await $.classic.UserPromptSubmit({ prompt: 'what is next' })
   expect((await stop($, 'Done. Want me to push it?')).block).toBeUndefined()
-  const log = files[`${HOME}/.claude/mod-fires/2026-11.jsonl`]!.trim().split('\n').map(l => JSON.parse(l))
+  const log = files[`${BRAIN}/.pm-brain/mod-fires/2026-11.jsonl`]!.trim().split('\n').map(l => JSON.parse(l))
   expect(log.find(l => l.check === 'save-offer')).toMatchObject({ answer: 'warn', rule: 'person/rules/general/how-i-work.md § Commit without asking' })
 })

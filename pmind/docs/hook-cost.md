@@ -7,6 +7,7 @@ Every hook that adds text to the model's context spends tokens on every turn it 
 - Transcripts: one JSONL file per session under `~/.claude/projects/<project folder>/`
 - The newest N sessions by file time, across every project unless `--project` narrows it
 - Hook text recorded as `hook_additional_context` attachments: SessionStart, UserPromptSubmit, PreToolUse and PostToolUse context
+- Hook text recorded as `hook_success` attachments, the shape newer Claude Code writes for a hook's plain stdout: counted for SessionStart and UserPromptSubmit, the two events whose stdout reaches the model. JSON stdout is skipped there, because its context comes back as a `hook_additional_context` record
 - Hook text recorded as `hook_blocking_error` attachments: a block's reason, also read by the model
 - Stop hook context from `stop_hook_summary` records
 - Prompts: user records with text that are not tool results or meta lines

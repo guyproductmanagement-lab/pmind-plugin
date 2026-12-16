@@ -565,15 +565,6 @@ def open_lines(docs, files=OPEN_FILES):
     return out
 
 
-def open_sections(docs, files=OPEN_FILES):
-    """(file, section) pairs that still hold a <...> placeholder outside comments."""
-    out = []
-    for rel, sec, _ in open_lines(docs, files):
-        if (rel, sec) not in out:
-            out.append((rel, sec))
-    return out
-
-
 def needed_open(docs, files=OPEN_FILES):
     """[(file, where, who needs it, line indexes)] for each NEEDED field still open."""
     out = []

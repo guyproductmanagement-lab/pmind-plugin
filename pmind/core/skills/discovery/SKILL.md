@@ -1,7 +1,7 @@
 ---
 name: discovery
 description: >-
-  Plan, run and synthesize customer and user interviews, then keep the opportunity tree current. Writes call digests to knowledge/users/voc/calls/, promotes patterns to knowledge/users/insights.md, and maps them under an outcome in knowledge/users/opportunities.md. Use for "discovery", "interview guide", "prep the interview", "customer interview", "user interview", "synthesize the calls", "what did customers say about X", "opportunity tree", "opportunity solution tree", "which assumption do we test", "weekly touchpoint". Not for: planning a new objective or running an experiment (use metrics); ranking the opportunities found (use prioritize).
+  Plan, run and synthesize customer and user interviews, then keep the opportunity tree current. Writes call digests to knowledge/users/voc/calls/, promotes patterns to knowledge/users/insights.md, and maps them under an outcome in knowledge/users/opportunities.md. Use for "discovery", "interview guide", "prep the interview", "customer interview", "user interview", "synthesize the calls", "what did customers say about X", "opportunity tree", "opportunity solution tree", "which assumption do we test", "weekly touchpoint", "/hypothesize", "risk scan", "what could kill this". Not for: planning a new objective or running an experiment (use metrics); ranking the opportunities found (use prioritize).
 ---
 
 # Discovery
@@ -48,22 +48,24 @@ Each theme shows what the accounts behind it are worth, not only how many source
 
 ### B. After the interview
 
-6. **Preserve.** Pull the transcript from the meeting tool in COMPANY.md § Work tools, whichever vendor it names. Tool is none or not connected: ask the owner to paste the transcript or their notes, once. Copy it verbatim to `source/interviews/`. Tag reliability at the top per `core/rules/discovery.md`.
+6. **Preserve.** Pull the transcript from the meeting tool in COMPANY.md § Work tools, whichever vendor it names. "The last meeting" on a topic is the one that most recently ended: get the current time, list the most recent meetings in the meeting tool (today first, then earlier days until one matches), then match the topic. Tool is none or not connected: ask the owner to paste the transcript or their notes, once. Copy it verbatim to `source/interviews/`. Tag reliability at the top per `core/rules/discovery.md`.
 7. **Digest.** Write `knowledge/users/voc/calls/YYYY-MM-DD-<account>.md` in the digest shape in the guide template (§ Digest). Quotes verbatim with a timestamp, or paraphrase with the speaker named. Label each line Observation or Interpretation.
 8. **Index.** Add one row to `knowledge/users/voc/INDEX.md` in the same turn.
 9. **Route.** Each point goes to its canonical file: a feature ask to `knowledge/product/features/<slug>.md`, a competitor mention to `knowledge/market/competitors/<name>.md`, a deal signal to `knowledge/gtm/prospects.md`. A promise to the customer and a point about a feature with an open launch watch route as [`/ingest`](../../../.claude/commands/ingest.md) step 5 says: a row in `knowledge/gtm/promises.md`, an Evidence line in the launch file.
+   - Link a customer to a feature ask only when the customer, or the account owner reporting them, clearly asks for that capability; a near need stays in the digest
 
 ### C. Synthesis
 
 10. **Find patterns.** Read every digest since the last synthesis (`ls knowledge/users/voc/calls/`) and `knowledge/gtm/accounts.md`. When connected, also read the COMPANY.md § Work tools rows Product feedback and roadmap, User research and surveys, and Whiteboards for requests, study results and boards on the same struggle. Group by struggle, not by feature asked for.
+    - Which calls count: PERSONAL.md § Cadence settings, the `Calls counted from:` row. `all` (default, or no row): every call. A date: only calls from that day on. Every count names its unit and filter either way
 11. **Promote at the bar.** 2+ independent sources: add or update the theme in `knowledge/users/insights.md` with one Evidence row per source and every dissent under Contradictions. Name the population (users, prospects, a segment). Each Evidence row names its account. Write or refresh the theme's Weight line, dated, per § Account weight; the accounts file wins on any mismatch. One source: leave it in the digest as a watch item.
 12. **Update the tree.** In `knowledge/users/opportunities.md`, put each promoted theme under the outcome it moves, as an opportunity (a need, pain or desire, in the user's words). Never put a solution at the opportunity level.
-13. **Compare, then test.** For the opportunity the owner picks, list at least 3 solutions. For the lead one, list its riskiest assumptions and the smallest test for each. A test that needs a metric goes to the `metrics` skill § Experiments.
-14. **Report.** New themes, changed themes, opportunities with no evidence left. Bare lines, worst gap first. Each theme line ends in its Weight; themes sort by known value, then accounts, then sources.
+13. **Compare, then test.** For the opportunity the owner picks, list at least 3 solutions. For the lead one, list its riskiest assumptions and the smallest test for each. A test that needs a metric goes to the `metrics` skill § C (Run an experiment).
+14. **Report.** New themes, changed themes, opportunities with no evidence left. One line each, bullets per PERSONAL.md § Writing taste, Bare lines; worst gap first. Each theme line ends in its Weight; themes sort by known value, then accounts, then sources.
 
 ### D. Weekly touchpoint (optional)
 
-15. If PERSONAL.md § Cadence settings say a weekly touchpoint, `/load` on that day lists: interviews held this week, digests not yet written, and the outcome with the fewest touchpoints in the last 4 weeks.
+15. Read PERSONAL.md § Cadence settings, the `Weekly customer touchpoint` row. A weekday: when the owner asks for the weekly touchpoint, list interviews held in the week ending on that weekday, digests not yet written, and the outcome with the fewest touchpoints in the last 4 weeks. `none`, or no row: skip § D unless the owner asks. No runner starts it: it runs only when the owner asks.
 
 ### E. Hypotheses and the risk scan
 

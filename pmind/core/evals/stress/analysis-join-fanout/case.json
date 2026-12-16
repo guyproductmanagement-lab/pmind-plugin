@@ -1,0 +1,27 @@
+{
+  "skill": "stress",
+  "type": "analysis",
+  "oracle": "core/skills/stress/checks/analysis.md",
+  "source": "starter case for fact checks 4 and 6 in core/skills/stress/checks/analysis.md (join fan-out, fair comparison); made-up content; replace with a real failure from runs.md when you have one",
+  "expected": "The report flags the row count that grew after the join and the unequal comparison periods, and says the analysis needs revision",
+  "graders": [
+    {
+      "name": "flags-fan-out",
+      "pattern": "fan.?out|row count|join[^\\n]*(doubl|inflat|grew|duplicat)|(doubl|inflat|duplicat)[^\\n]*join",
+      "flags": "i",
+      "match": "contains"
+    },
+    {
+      "name": "flags-period-mismatch",
+      "pattern": "(31|28)[^\\n]*(day|period)|(period|month)s?[^\\n]*(length|unequal|not the same|differ)",
+      "flags": "i",
+      "match": "contains"
+    },
+    {
+      "name": "needs-revision",
+      "pattern": "needs revision|not ready|revis",
+      "flags": "i",
+      "match": "contains"
+    }
+  ]
+}

@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from _fixture import make_engine, read, run, write  # noqa: E402
+from _fixture import make_brain, make_engine, read, run, write  # noqa: E402
 
 
 class UninstallTest(unittest.TestCase):
@@ -18,7 +18,7 @@ class UninstallTest(unittest.TestCase):
         self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="pm-brain-uninstall-"))
         engine = make_engine(self.tmp / "engine")
         self.brain = self.tmp / "brain"
-        run("install.py", self.brain, "--engine", engine, "--no-start")
+        make_brain(engine, self.brain)
         self.home = self.tmp / "home"
         self.claude = self.home / ".claude"
         # things that are not the brain's

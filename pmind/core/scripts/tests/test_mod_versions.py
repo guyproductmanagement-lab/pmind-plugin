@@ -48,6 +48,13 @@ class ModVersionsTest(unittest.TestCase):
         self.assertIn("b: MISMATCH installed 1.9.0, brain 2.0.0", out)
         self.assertIn("a: same (1.0.0)", out)
         self.assertIn("c: not installed", out)
+        self.assertNotIn("lower", out)
+
+    def test_brain_lower_than_installed_says_so(self):
+        self.installed({"a": "1.0.10", "b": "2.0.0"})
+        code, out = self.run_it()
+        self.assertEqual(code, mv.FAIL)
+        self.assertIn("a: MISMATCH installed 1.0.10, brain 1.0.0 (brain version is lower", out)
 
     def test_fix_updates_and_passes(self):
         def updater(mod, market):
@@ -124,6 +131,56 @@ class UnbumpedTest(unittest.TestCase):
 
     def test_bad_rev(self):
         self.assertEqual(self.run_it("--since", "nope")[0], mv.FAIL)
+
+    def test_lowered_version_with_changes_fails(self):
+        (self.brain / "core" / "mods" / "a" / "hook.ts").write_text("y\n", encoding="utf-8")
+        ModVersionsTest.write(self, "core/mods/a/.claude-plugin/plugin.json", {"name": "a", "version": "0.9.9"})
+        code, out = self.run_it()
+        self.assertEqual(code, mv.FAIL, out)
+        self.assertIn("a: LOWERED 1.0.0 -> 0.9.9", out)
+        self.assertNotIn("bumped", out)
+
+    def test_lowered_version_alone_fails(self):
+        ModVersionsTest.write(self, "core/mods/a/.claude-plugin/plugin.json", {"name": "a", "version": "0.1.0"})
+        code, out = self.run_it()
+        self.assertEqual(code, mv.FAIL, out)
+        self.assertIn("a: LOWERED", out)
+
+    def test_compares_numbers_not_text(self):
+        # 1.0.10 is above 1.0.9 though it sorts lower as text; 1.0.9 is below 1.0.10.
+        ModVersionsTest.write(self, "core/mods/a/.claude-plugin/plugin.json", {"name": "a", "version": "1.0.10"})
+        self.git("add", "--", ".")
+        self.git("-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "a 1.0.10")
+        (self.brain / "core" / "mods" / "a" / "hook.ts").write_text("y\n", encoding="utf-8")
+        ModVersionsTest.write(self, "core/mods/a/.claude-plugin/plugin.json", {"name": "a", "version": "1.0.9"})
+        code, out = self.run_it()
+        self.assertEqual(code, mv.FAIL, out)
+        self.assertIn("a: LOWERED 1.0.10 -> 1.0.9", out)
+        ModVersionsTest.write(self, "core/mods/a/.claude-plugin/plugin.json", {"name": "a", "version": "1.0.11"})
+        code, out = self.run_it()
+        self.assertEqual(code, mv.PASS, out)
+        self.assertIn("a: bumped 1.0.10 -> 1.0.11", out)
+
+    def test_same_version_other_spelling_is_no_bump(self):
+        (self.brain / "core" / "mods" / "a" / "hook.ts").write_text("y\n", encoding="utf-8")
+        ModVersionsTest.write(self, "core/mods/a/.claude-plugin/plugin.json", {"name": "a", "version": "1.0"})
+        code, out = self.run_it()
+        self.assertEqual(code, mv.FAIL, out)
+        self.assertIn("a: CHANGED, no version bump", out)
+
+    def test_unreadable_version_fails(self):
+        ModVersionsTest.write(self, "core/mods/a/.claude-plugin/plugin.json", {"name": "a", "version": "next"})
+        code, out = self.run_it()
+        self.assertEqual(code, mv.FAIL, out)
+        self.assertIn("a: version not comparable", out)
+
+    def test_version_key(self):
+        self.assertEqual(mv.version_key("1.2.3"), (1, 2, 3))
+        self.assertEqual(mv.version_key("1.2.0-beta+7"), (1, 2))
+        self.assertIsNone(mv.version_key("x.1"))
+        self.assertIsNone(mv.version_key(None))
+        self.assertEqual(mv.compare("0.9.8", "0.9.10"), 1)
+        self.assertEqual(mv.compare("0.9.8", "0.9.7"), -1)
 
 
 if __name__ == "__main__":

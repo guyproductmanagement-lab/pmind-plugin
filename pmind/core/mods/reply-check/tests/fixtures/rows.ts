@@ -157,7 +157,7 @@ export default {
    },
    "match": "pattern",
    "patterns": [
-    ", (?:and|so|which|because) "
+    "^[^,]*, (?:and|so|which|because) "
    ],
    "scope": "bullets",
    "minWords": 150,
@@ -217,28 +217,6 @@ export default {
    "source": "reply-check fixture row"
   },
   {
-   "id": "run-cost",
-   "tiers": {
-    "reply": "warn"
-   },
-   "match": "code",
-   "in": "mods/reply-check",
-   "message": "a run, agent or model cost in the reply",
-   "rule": "person/rules/general/permissions.md § No run costs in replies",
-   "source": "reply-check fixture row"
-  },
-  {
-   "id": "segment",
-   "tiers": {
-    "reply": "warn"
-   },
-   "match": "code",
-   "in": "mods/reply-check",
-   "message": "3 or more points with no one-liners first",
-   "rule": "person/rules/replies/replies.md § Segment big answers",
-   "source": "reply-check fixture row"
-  },
-  {
    "id": "a-or-b",
    "tiers": {
     "reply": "warn",
@@ -247,6 +225,18 @@ export default {
    "match": "code",
    "in": "mods/reply-check",
    "message": "a question with no named options or no Other line",
+   "rule": "person/rules/replies/replies.md § Questions as A or B",
+   "source": "reply-check fixture row"
+  },
+  {
+   "id": "yes-no-ask",
+   "tiers": {
+    "reply": "warn",
+    "ask": "warn"
+   },
+   "match": "code",
+   "in": "mods/reply-check",
+   "message": "a Yes/No question with no named options",
    "rule": "person/rules/replies/replies.md § Questions as A or B",
    "source": "reply-check fixture row"
   },
@@ -273,17 +263,6 @@ export default {
    "source": "reply-check fixture row"
   },
   {
-   "id": "before-after",
-   "tiers": {
-    "reply": "warn"
-   },
-   "match": "code",
-   "in": "mods/reply-check",
-   "message": "proposed edits with no BEFORE and AFTER",
-   "rule": "person/rules/replies/replies.md § Before and after",
-   "source": "reply-check fixture row"
-  },
-  {
    "id": "draft-only",
    "tiers": {
     "reply": "warn"
@@ -293,38 +272,6 @@ export default {
    "message": "a deck, ticket or post claimed changed with no write call",
    "rule": "person/rules/replies/replies.md § Drafts stay in the brain",
    "source": "reply-check fixture row"
-  },
-  {
-   "id": "tell-owner",
-   "group": "reply",
-   "tiers": {
-    "reply": "warn"
-   },
-   "match": "pattern",
-   "patterns": [
-    "\\b(draft(?:ed)?|send|sent|DM|message|email|note)\\b[^.\\n]{0,40}\\b(Pat|Morgan|Casey)\\b|\\b(Pat|Morgan|Casey)\\b[^.\\n]{0,20}\\b(DM|message|email)\\b"
-   ],
-   "whenPrompt": "\\b[Tt][Ee][Ll][Ll]\\s+(?:[Pp][Aa][Tt]|[Mm][Oo][Rr][Gg][Aa][Nn]|[Cc][Aa][Ss][Ee][Yy])\\b",
-   "unlessLine": "\\b([Nn][Ee][Vv][Ee][Rr]|[Nn][Oo][Tt]|[Dd][Oo][Nn]'?[Tt]|[Dd][Oo] [Nn][Oo][Tt]|[Nn][Oo] [Nn][Ee][Ee][Dd]|[Ii][Nn][Ss][Tt][Ee][Aa][Dd] [Oo][Ff]|[Rr][Aa][Tt][Hh][Ee][Rr] [Tt][Hh][Aa][Nn])\\b",
-   "scope": "prose",
-   "message": "\"tell\" a leader means the owner tells them: the reply offered a message (\"{match}\"); leave the analysis in the brain and stop",
-   "rule": "person/rules/general/permissions.md § The owner sends",
-   "source": "reply-check fixture row"
-  },
-  {
-   "id": "tell-owner",
-   "group": "tool",
-   "tiers": {
-    "reply": "warn"
-   },
-   "match": "code",
-   "in": "mods/reply-check",
-   "message": "the turn ran a Slack or Gmail write after a \"tell\" ask",
-   "rule": "person/rules/general/permissions.md § The owner sends",
-   "source": "reply-check fixture row",
-   "params": {
-    "tellAsk": "\\btell\\s+(Pat|Morgan|Casey)\\b"
-   }
   },
   {
    "id": "loop-in",
@@ -431,20 +378,6 @@ export default {
    "source": "reply-check fixture row"
   },
   {
-   "id": "proto-quiet",
-   "tiers": {
-    "reply": "warn"
-   },
-   "match": "code",
-   "in": "mods/reply-check",
-   "message": "a prototype round reply over 6 lines",
-   "rule": "company/rules/build/prototypes.md § Step 4. Confirm live yourself",
-   "source": "reply-check fixture row",
-   "params": {
-    "publish": "\\bproto\\.sh\\s+publish\\b"
-   }
-  },
-  {
    "id": "pane-width",
    "tiers": {
     "reply": "warn"
@@ -453,28 +386,6 @@ export default {
    "in": "mods/reply-check",
    "message": "a size change on a pane edited with no columns or width change",
    "rule": "person/rules/general/mods.md § Pane size means width",
-   "source": "reply-check fixture row"
-  },
-  {
-   "id": "stalled-polish",
-   "tiers": {
-    "reply": "warn"
-   },
-   "match": "code",
-   "in": "mods/reply-check",
-   "message": "3 or more failed polish attempts this turn",
-   "rule": "company/rules/build/prototypes.md § Stalled polish: ship what is ready",
-   "source": "reply-check fixture row"
-  },
-  {
-   "id": "deck-pdf",
-   "tiers": {
-    "reply": "warn"
-   },
-   "match": "code",
-   "in": "mods/reply-check",
-   "message": "saved decks not as PDF, or no page count checked",
-   "rule": "company/rules/decks/decks.md § Save the decks",
    "source": "reply-check fixture row"
   },
   {
@@ -549,23 +460,6 @@ export default {
    "source": "reply-check fixture row"
   },
   {
-   "id": "flags-prod",
-   "tiers": {
-    "reply": "warn"
-   },
-   "match": "code",
-   "in": "mods/reply-check",
-   "message": "a feature flags question answered from code with no look at the live flag settings",
-   "rule": null,
-   "source": "reply-check fixture row",
-   "noHome": "no rules file section holds this rule yet",
-   "params": {
-    "codeAgents": [
-     "code-read"
-    ]
-   }
-  },
-  {
    "id": "learning-first",
    "tiers": {
     "reply": "warn"
@@ -577,20 +471,6 @@ export default {
    "source": "reply-check fixture row",
    "params": {
     "dataWords": "\\b(usage|sessions?|data|pull|db|workspaces?)\\b"
-   }
-  },
-  {
-   "id": "gtm-count",
-   "tiers": {
-    "reply": "warn"
-   },
-   "match": "code",
-   "in": "mods/reply-check",
-   "message": "GTM prep over 8 questions, or a who-asked note on a question",
-   "rule": "company/rules/discovery/discovery.md § GTM questions: dates and expectations",
-   "source": "reply-check fixture row",
-   "params": {
-    "ask": "\\b(gtm|account owner|sales)\\b"
    }
   },
   {
@@ -607,29 +487,6 @@ export default {
    "scope": "prose",
    "message": "it asked about agenda time (\"{match}\"): leave the minutes as they fall",
    "rule": "company/rules/discovery/meetings.md § Agenda time: never ask",
-   "source": "reply-check fixture row"
-  },
-  {
-   "id": "retro-sources",
-   "tiers": {
-    "reply": "warn"
-   },
-   "match": "code",
-   "in": "mods/reply-check",
-   "message": "retro input that lists tickets, or was drafted with no meeting-notes read",
-   "rule": null,
-   "source": "reply-check fixture row",
-   "noHome": "no rules file section holds this rule yet"
-  },
-  {
-   "id": "parked",
-   "tiers": {
-    "reply": "warn"
-   },
-   "match": "code",
-   "in": "mods/reply-check",
-   "message": "a permission denial with no \"Parked on permission\" block, or a block with no command",
-   "rule": "person/rules/general/how-i-work.md § Permission blocks: park and continue",
    "source": "reply-check fixture row"
   },
   {
@@ -662,17 +519,6 @@ export default {
    "match": "code",
    "in": "mods/reply-check",
    "message": "a save offered instead of run",
-   "rule": "person/rules/general/how-i-work.md § Commit without asking",
-   "source": "reply-check fixture row"
-  },
-  {
-   "id": "save-point",
-   "tiers": {
-    "reply": "warn"
-   },
-   "match": "code",
-   "in": "mods/reply-check",
-   "message": "a save point reply over three lines or ending in a question",
    "rule": "person/rules/general/how-i-work.md § Commit without asking",
    "source": "reply-check fixture row"
   },
@@ -713,17 +559,6 @@ export default {
    "source": "reply-check fixture row"
   },
   {
-   "id": "ingest-index",
-   "tiers": {
-    "reply": "warn"
-   },
-   "match": "code",
-   "in": "mods/reply-check",
-   "message": "an ingest turn with no INDEX.md write, or ending in a question",
-   "rule": "company/rules/filing/task-types.md § Ingest = index, then stop",
-   "source": "reply-check fixture row"
-  },
-  {
    "id": "reask",
    "tiers": {
     "reply": "warn"
@@ -732,17 +567,6 @@ export default {
    "in": "mods/reply-check",
    "message": "a \"push to the tracker\" ask with no write, or a yes re-asked",
    "rule": "person/rules/general/how-i-work.md § Keep working, ask at the end",
-   "source": "reply-check fixture row"
-  },
-  {
-   "id": "number-first",
-   "tiers": {
-    "reply": "warn"
-   },
-   "match": "code",
-   "in": "mods/reply-check",
-   "message": "a number question answered without the number first",
-   "rule": "person/rules/writing/voice.md § Tightening",
    "source": "reply-check fixture row"
   },
   {
@@ -787,39 +611,6 @@ export default {
    "in": "mods/reply-check",
    "message": "a markdown fence with ## lines",
    "rule": "person/rules/replies/replies.md § Reply formatting",
-   "source": "reply-check fixture row"
-  },
-  {
-   "id": "all-above",
-   "tiers": {
-    "reply": "warn"
-   },
-   "match": "code",
-   "in": "mods/reply-check",
-   "message": "a pick list with no \"all of the above\", or over six parts",
-   "rule": "person/rules/replies/replies.md § Segment big answers",
-   "source": "reply-check fixture row"
-  },
-  {
-   "id": "many-questions",
-   "tiers": {
-    "reply": "warn"
-   },
-   "match": "code",
-   "in": "mods/reply-check",
-   "message": "two or more closing questions",
-   "rule": "person/rules/replies/replies.md § Segment big answers",
-   "source": "reply-check fixture row"
-  },
-  {
-   "id": "afk-ask",
-   "tiers": {
-    "ask": "warn"
-   },
-   "match": "code",
-   "in": "mods/reply-check",
-   "message": "a question dialog while the owner is AFK",
-   "rule": "person/rules/general/how-i-work.md § Keep working, ask at the end",
    "source": "reply-check fixture row"
   },
   {

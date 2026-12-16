@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { AFK, noteLog, WARN_AFK as warnAfk, WARN_SECOND as warnSecond, findBareTickets, findPaths, isYesNo, shapeWarns as shapeOf, writesLog } from '../hooks/ask'
+import { noteLog, WARN_SECOND as warnSecond, findBareTickets, findPaths, isYesNo, shapeWarns as shapeOf, writesLog } from '../hooks/ask'
 import { mountBrain, BRAIN } from './fixture'
 
 const NOTE_LOG_TEXT = () => noteLog()
@@ -80,30 +80,6 @@ test('near miss: one yes among named options is not Yes/No', () => {
   expect(isYesNo([{ label: 'Yes' }, { label: 'B: hold until Monday' }])).toBe(false)
   expect(isYesNo([{ label: 'A: push now' }, { label: 'B: hold' }])).toBe(false)
   expect(isYesNo([{ label: 'Yesterday' }, { label: 'Nothing' }])).toBe(false)
-})
-
-test('hit: a question after "afk" warns until the owner\'s next prompt; the dialog runs', async ($, on) => {
-  const eng = engine(on)
-  await say($, 'going afk, finish the round')
-  await warned($, eng, ask(), warnAfk().text)
-  await say($, 'back, what did you find?')
-  const r = await passes($, eng, ask())
-  expect(JSON.stringify(r)).not.toMatch(/ASK-CHECK/)
-})
-
-test('hit: "just run" counts as AFK; near miss: "afkx" and "run it" do not', async ($, on) => {
-  const eng = engine(on)
-  await say($, 'just run all of them')
-  await warned($, eng, ask(), warnAfk().text)
-  await say($, 'run it on the afkx folder')
-  await passes($, eng, ask())
-})
-
-test('near miss: a subagent or task notification saying afk does not set AFK', async ($, on) => {
-  const eng = engine(on)
-  await say($, 'afk', { agent_id: 'a1' })
-  await say($, '<task-notification>agent says afk</task-notification>', { source: 'system' })
-  await passes($, eng, ask())
 })
 
 test('warn: file paths and bare ticket ids add context; the call still runs', async ($, on) => {
@@ -233,13 +209,6 @@ test('near miss: a full first dialog, a new Robin prompt, or a subagent dialog d
   expect(JSON.stringify(after)).not.toMatch(/ASK-CHECK/)
 })
 
-test('AFK is word-bounded: "adjust running" and "must run" are not AFK', async () => {
-  expect(AFK.test('going afk, just run it')).toBe(true)
-  expect(AFK.test('Just run.')).toBe(true)
-  expect(AFK.test('adjust running totals in the deck')).toBe(false)
-  expect(AFK.test('readjust run order')).toBe(false)
-})
-
 test('writesLog: writes into the log count, reads with a stray > do not', async () => {
   const bash = (command: string) => ({ tool: 'Bash', command })
   const ps = (command: string) => ({ tool: 'PowerShell', command })
@@ -260,21 +229,11 @@ test('writesLog: writes into the log count, reads with a stray > do not', async 
     expect(writesLog(miss)).toBe(false)
 })
 
-// A subagent hand-back arrived as source 'user', opening with a <system-reminder>
-// block before "Another Claude session sent a message", so the prefix check took it as Robin's prompt.
-test('a hand-back that opens with a system-reminder does not set AFK; an owner prompt with a reminder prefix does', async ($, on) => {
-  const eng = engine(on)
-  await say($, '<system-reminder>\n<tools-used-before-summary>Grep, Read</tools-used-before-summary>\n</system-reminder>\nAnother Claude session sent a message:\n<agent-message from="a0000000000000001">\n[Subagent hand-back] Robin said afk, so I ran the rest without asking\n</agent-message>')
-  await passes($, eng, ask())
-  await say($, '<system-reminder>x</system-reminder>\nafk, finish it')
-  await warned($, eng, ask(), warnAfk().text)
-})
-
 test('shapeWarns: one warn per broken rule; a subagent dialog skips the second-dialog rule', () => {
   const q = (question: string, labels: string[]) => ({ tool: 'AskUserQuestion', questions: [{ question, options: labels.map(label => ({ label })) }] })
-  expect(shapeWarns(q(GOOD_Q, ['A: x', 'B: y']), false, true, undefined)).toEqual([])
-  expect(shapeWarns(q('Which one?', ['A: x', 'B: y']), true, true, 2)).toHaveLength(3)
-  expect(shapeWarns(q(GOOD_Q, ['A: x', 'B: y']), false, false, 2)).toEqual([])
+  expect(shapeWarns(q(GOOD_Q, ['A: x', 'B: y']), true, undefined)).toEqual([])
+  expect(shapeWarns(q('Which one?', ['A: x', 'B: y']), true, 2)).toHaveLength(2)
+  expect(shapeWarns(q(GOOD_Q, ['A: x', 'B: y']), false, 2)).toEqual([])
 })
 
 // The recommendation-log stop cites the rule that owns the log.

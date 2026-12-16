@@ -12,7 +12,7 @@ A fixture is {"rows": [...], "config": {...}, "cases": [{"name", "place", "text"
 fixture proves the readers right and not only equal.
 
 Needs node 23.6 or newer on PATH (it runs core/mods/shared/checks.ts with type stripping); without node
-it exits 4 (skip), and so it does in a brain core/scripts/install.py made, which has no core/mods/.
+it exits 4 (skip).
 Exit 0 same hits, 1 a difference or a failed expect, 2 usage.
 """
 from __future__ import annotations
@@ -31,12 +31,9 @@ import lib  # noqa: E402
 PLACES = ("reply", "ask", "ship", "send")
 
 
-CHECKS_TS = HERE.parent.parent / "mods" / "shared" / "checks.ts"
-
-
 def ts_hits(rows, config, cases):
     node = shutil.which("node")
-    if not node or not CHECKS_TS.is_file():
+    if not node:
         return None
     job = json.dumps({"rows": rows, "config": config, "cases": cases})
     r = subprocess.run([node, str(HERE / "parity.mjs")], input=job, capture_output=True, text=True,
@@ -54,8 +51,7 @@ def compare(rows, config, cases) -> int:
     py = [lib.run_checks(rows, c["text"], c["place"], c.get("prompt"), c.get("tools") or (), config) for c in cases]
     ts = ts_hits(rows, config, cases)
     if ts is None:
-        print("parity: node not on PATH, TS side not run" if CHECKS_TS.is_file() else
-              "parity: no core/mods/shared/checks.ts (the mods live in the engine clone), TS side not run")
+        print("parity: node not on PATH, TS side not run")
         return 4
     bad = 0
     for c, p, t in zip(cases, py, ts):

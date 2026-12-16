@@ -8,7 +8,7 @@ import { linkCheck, namingAsk, offPattern } from './links'
 import { brainRoots, isLiveDraftsPath, movesIntoArchive, norm, sourceRel } from './paths'
 export { brainRoots, norm, sourceRel } from './paths'
 
-// source/ must never cite drafts/ (core/rules/archiving § A draft a canonical
+// source/ must never cite drafts/ (.claude/rules/drafts-and-archiving.md § A draft a canonical
 // file depends on is not a draft). Replaces the source/ check of the archived
 // validator, as a PreToolUse check. Since 0.2.0 (hard blocks only for sends, writes and
 // private files) a new drafts/ link

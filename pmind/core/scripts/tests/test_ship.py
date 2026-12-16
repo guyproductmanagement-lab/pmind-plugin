@@ -70,8 +70,8 @@ class Brain:
 
     def ship(self, *args):
         env = dict(os.environ, HOME=str(self.home), USERPROFILE=str(self.home), PYTHONIOENCODING="utf-8")
-        env.pop("PM_BRAIN_CONFIG", None)
-        env.pop("BRAIN_CONFIG", None)
+        for var in ("PM_BRAIN_CONFIG", "BRAIN_CONFIG", "PM_BRAIN_HOME", "CLAUDE_CONFIG_DIR"):
+            env.pop(var, None)
         r = subprocess.run([sys.executable, str(SHIP), *map(str, args), "--config", str(self.config)],
                            capture_output=True, text=True, encoding="utf-8", env=env, cwd=str(self.root))
         return r
@@ -273,11 +273,43 @@ class Kinds(unittest.TestCase):
                 self.assertIn("em-dash", ids(out, "worklist"), "avoid: flagged, not rewritten")
 
     def test_deck(self):
+        cfg = json.loads(self.b.config.read_text("utf-8"))
+        cfg["deck"] = {"slides": "4-5"}
+        self.b.config.write_text(json.dumps(cfg), encoding="utf-8")
         f = self.b.draft("deck.md")
         code, out = self.b.shipj(f)
         self.assertEqual(code, 0, out)
-        self.assertIn("deck-slides", ids(out), "2 slides, the kind takes 4-5")
         self.assertNotIn("deck-layout", ids(out), "no word cap on slide lines")
+        self.assertIn("deck-slides", ids(out), "2 slides, company/deck.md sets 4 to 5")
+
+    def test_deck_with_no_slide_count_checks_nothing(self):
+        f = self.b.draft("deck.md")
+        code, out = self.b.shipj(f)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("deck-slides", ids(out), "company/deck.md sets no slide count: no check")
+
+    def test_deck_slide_count_end_to_end(self):
+        """company/deck.md row -> make_config.deck_keys -> config deck.slides -> ship.py deck-slides."""
+        sys.path.insert(0, str(ENGINE / "core" / "scripts"))
+        import make_config
+        deck_md = self.b.brain / "company" / "deck.md"
+        deck_md.write_text("## Deck look\n\n- Slide count for a meeting deck: 4 to 5 (Pat, 2026-11-05: \"4-5 slides at most\")\n",
+                           encoding="utf-8")
+        cfg = json.loads(self.b.config.read_text("utf-8"))
+        cfg["deck"] = make_config.deck_keys(deck_md)
+        self.assertEqual(cfg["deck"], {"slides": "4-5"})
+        self.b.config.write_text(json.dumps(cfg), encoding="utf-8")
+        d = self.b.brain / "drafts" / "2026-11-29-views"
+        for n, fires in ((7, True), (4, False), (5, False), (3, True)):
+            f = d / f"deck-{n}.md"
+            f.write_text("---\nkind: deck\n---\n\n# Review\n\n" + "".join(f"## Slide {i}\n\n- Point {i}\n\n" for i in range(1, n + 1)),
+                         encoding="utf-8")
+            code, out = self.b.shipj(f)
+            self.assertEqual(code, 0, out)
+            hits = [h for h in out["hits"] if h["id"] == "deck-slides"]
+            self.assertEqual(bool(hits), fires, f"{n} slides")
+            if fires:
+                self.assertIn(f"{n} slides; this kind takes 4-5", hits[0]["message"])
 
     def test_changelog(self):
         f = self.b.draft("changelog.md")
@@ -371,6 +403,16 @@ class EditOf(unittest.TestCase):
         self.assertIn("Alpha line edited", edits[0]["match"])
         code, out = self.b.shipj(self.d, "--edit-of", self.src, "--section", "Plan")
         self.assertEqual([h["match"] for h in out["hits"] if h["id"] == "edit-of"], ["Alpha line edited."])
+
+    def test_no_edit_of_row_warns(self):
+        # With no edit-of row in the library the code default is a warn, not a block.
+        f = self.b.brain / "company" / "checks.json"
+        f.write_text(json.dumps({"version": 1, "checks": [r for r in ROWS if r["id"] != "edit-of"]}), encoding="utf-8")
+        self.write("# Doc\n\n## Intro\n\nAlpha line edited.\n\n## Plan\n\nBeta line.\nGamma line.\n")
+        code, out = self.b.shipj(self.d, "--edit-of", self.src, "--section", "Plan")
+        edits = [h for h in out["hits"] if h["id"] == "edit-of"]
+        self.assertEqual(len(edits), 1)
+        self.assertNotEqual(edits[0].get("answer", edits[0].get("tier")), "block")
 
     def test_inside_only_passes(self):
         self.write("# Doc\n\n## Intro\n\nAlpha line.\n\n## Plan\n\nBeta line rewritten.\nGamma line.\nDelta line.\n")
@@ -575,6 +617,71 @@ class PrdTemplate(unittest.TestCase):
                      encoding="utf-8")
         code, out = self.b.shipj(d, "--check")
         self.assertIn("bold-leadins", ids(out), out["hits"])
+
+
+class Claims(unittest.TestCase):
+    """deslop_facts.claim_problems runs in the facts step: a count that does not match its list."""
+
+    def setUp(self):
+        self.b = Brain()
+
+    def tearDown(self):
+        self.b.done()
+
+    def test_count_mismatch_is_a_facts_hit(self):
+        d = self.b.brain / "drafts" / "post.md"
+        d.write_text("---\nkind: post\n---\n\nWe heard it on 3 calls (Northwind, Globex).\n", encoding="utf-8")
+        code, out = self.b.shipj(d, "--check")
+        msgs = [h["message"] for h in out["hits"] if h["id"] == "facts"]
+        self.assertTrue(any(m.startswith("count: says 3") for m in msgs), out["hits"])
+
+
+class Pointer(unittest.TestCase):
+    """The --register pointer is found in brain-config.ts pointerFiles order: PM_BRAIN_HOME/.claude,
+    else CLAUDE_CONFIG_DIR, else ~/.claude; then ~/.claude. ship.py and deslop.py read it the same way."""
+
+    def setUp(self):
+        self.b = Brain()
+        self.cfg = self.b.root / "cfgdir"
+        self.given = self.b.root / "given"
+
+    def tearDown(self):
+        self.b.done()
+
+    def find(self, **env):
+        base = dict(os.environ, HOME=str(self.b.home), USERPROFILE=str(self.b.home), PYTHONIOENCODING="utf-8")
+        for var in ("PM_BRAIN_CONFIG", "BRAIN_CONFIG", "PM_BRAIN_HOME", "CLAUDE_CONFIG_DIR"):
+            base.pop(var, None)
+        base.update(env)
+        code = ("import sys, pathlib; sys.path.insert(0, sys.argv[1]); import ship, deslop; "
+                "a = ship.find_config(None, pathlib.Path(sys.argv[2])); b = deslop.find_config(sys.argv[2]); "
+                "print(a); print(b)")
+        r = subprocess.run([sys.executable, "-c", code, str(SHIP.parent), str(self.b.root / "x.md")],
+                           capture_output=True, text=True, encoding="utf-8", env=base, cwd=str(self.b.root))
+        lines = r.stdout.split("\n")
+        self.assertEqual(lines[0], lines[1], r.stderr)
+        return lines[0]
+
+    def point(self, folder):
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "pm-brain.json").write_text(json.dumps({"brainConfig": str(self.b.config)}), encoding="utf-8")
+
+    def test_none(self):
+        self.assertEqual(self.find(), "None")
+
+    def test_home_pointer(self):
+        self.point(self.b.home / ".claude")
+        self.assertEqual(self.find(), str(self.b.config.resolve()))
+
+    def test_claude_config_dir(self):
+        self.point(self.cfg)
+        self.assertEqual(self.find(CLAUDE_CONFIG_DIR=str(self.cfg)), str(self.b.config.resolve()))
+        self.assertEqual(self.find(), "None")
+
+    def test_pm_brain_home_wins_over_config_dir(self):
+        self.point(self.given / ".claude")
+        self.assertEqual(self.find(PM_BRAIN_HOME=str(self.given), CLAUDE_CONFIG_DIR=str(self.cfg)),
+                         str(self.b.config.resolve()))
 
 
 if __name__ == "__main__":

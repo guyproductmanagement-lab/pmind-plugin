@@ -78,7 +78,7 @@ def main(argv):
     p.add_argument("--brain", help="the brain (default: the repo that holds this script)")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--force", action="store_true", help="also remove files edited since install")
-    p.add_argument("--home", default=os.path.expanduser("~"), help=argparse.SUPPRESS)
+    p.add_argument("--home", help=argparse.SUPPRESS)  # tests; default CLAUDE_CONFIG_DIR, else ~/.claude
     args = p.parse_args(argv)
 
     brain = pathlib.Path(args.brain).expanduser().resolve() if args.brain else lib.repo_root()

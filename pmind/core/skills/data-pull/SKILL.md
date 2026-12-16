@@ -18,6 +18,8 @@ Config: [`company/data.md`](../../../company/data.md). Schema notes: [`knowledge
 - SELECT only. No INSERT, UPDATE, DELETE, DDL, `COPY ... TO`, temp tables or functions that write.
 - Connect only with the read-only role in `company/data.md`. Never write a password, API key or connection secret into any file.
 - Every customer number excludes every account in `company/data.md` § Test accounts to exclude. Say which filter you used.
+- Every analytics query filters on the `Environment filter:` row in that section when it names one (default `none`: no filter); a count without it is suspect.
+- Every query you run for the pull, a check or a look at the data included, is a numbered file in the pull folder with its raw output next to it, before its numbers are read. No output to `nul` or `/dev/null`, no SQL typed inline or kept in a temp file, no `scratch/` or other subfolder. A number from a query that was not saved this way is never quoted.
 - No number leaves the pull folder without its source line (step 7).
 - No PII in saved files: no person names, emails, phone numbers or IP addresses. Customer company names are fine.
 - A number you cannot pull is parked with the query that would answer it. Never infer it. If the owner asks for a guess, give one and label it a guess.
@@ -30,25 +32,36 @@ Config: [`company/data.md`](../../../company/data.md). Schema notes: [`knowledge
    - Warehouse or BI tool: COMPANY.md § Work tools row "Data warehouse and BI" names a connected tool and the question is about the company's own numbers. Same steps as § Analytics-tool route, against that tool.
    - Neither: stop. Say no source is configured, and that `/connect` sets up the analytics tool and `company/data.md` § Connection the database.
    If company/COMPANY.md § Company says Name: none, stop: no company set ([`core/rules/no-company.md`](../../rules/no-company.md)).
-2. **Check first.** `ls knowledge/data/` and grep for the question's metric. A pull of the same definition from the last 7 days answers it: quote that, with its date. Older or a changed definition: pull again.
+2. **Check first.** `ls knowledge/data/` and grep for the question's metric, then `decisions/` and past session transcripts the agent can read. A numbers question is answered from the brain first, before any query runs. A pull of the same definition newer than company/data.md row "Reuse a pull up to" (default 7 days) answers it: quote that, with its date. Older, a changed definition, or a test-account list changed since the pull: pull again; never quote the old value.
 3. **Pin the question.** One line each, written in the folder README before any SQL:
    - Question, in the owner's words
    - Metric definition: numerator, denominator, what each counts. Take it from the metric definitions file in `company/data.md` when one exists; never invent a second definition.
    - Time window and as-of date
    - Grain: per account, per user, per day
+   - Answer shape: the rows and columns the question asks for, no more. Rows as `<N> rows` when the question fixes the count (`3 rows` for a top 3, `1 row` for one number or "which X had the most") or `one row per <thing>` (per plan, per arm); then the columns: the key of each row and each number asked for. A row that is an account, user or other record carries its id (`account_id`) as well as its name: names repeat, ids do not.
    - Falsifier: the result that would prove the expected answer wrong
 4. **Make the folder.** `knowledge/data/<YYYY-MM-DD>-<slug>/` with:
-   - `README.md` from the template below
-   - one `NN-<name>.sql` per query, numbered in run order; on the analytics route one `NN-<name>.request.md` per request instead
+   - `README.md` from the template below; its `- Answer query:` line names the one query file whose output answers the question
+   - one `NN-<name>.sql` per query, numbered in run order; on the analytics route one `NN-<name>.request.md` per request instead. Check queries (row counts before and after a filter, duplicates, nulls, a sanity count) are numbered files too, in the same run order.
    - one `NN-<name>.tsv` (or `.csv`, or `.json` as the tool returned it) per query, the raw output, header row included
-5. **Write and run the SQL** through the `prod-pull` agent. Brief it with the folder path, the file names, the test-account filter and the limits above.
+   - nothing else but `answer.md` (step 8) and the reviewer's `NN-<name>.rerun.<ext>` files (step 6): no subfolders, no unnumbered files. The README's Files it uses table names every query file.
+5. **Write and run the SQL** through the `prod-pull` agent. Brief it with the folder path, the file names, the test-account filter and the limits above, and say: every query it runs, checks included, is saved as the next numbered file with its output.
+   - Before the first query, check the login and session with one small read: an expired login can make a pull skip silently and still exit 0
+   - The answer query returns exactly the Answer shape from step 3. No total, subtotal, "all", overall, difference or info row; no ROLLUP, CUBE or GROUPING SETS; no rows past the top N; no split the question did not ask for (per plan under a total, a window split, other countries); no helper columns (rank, sort key, check counts); the row's id is not a helper column. A top N is `ORDER BY` with a tie-break and `LIMIT N`; a tie at the cut-off is shown by a supporting query and said in the answer.
+   - Context the readout uses (totals, shares of a total, the full ranking, a breakdown, a before-and-after-filter count) is its own numbered supporting query, never extra rows or columns in the answer query.
    - Keep predicates on indexed columns. Never scan a large log or event table without a time bound.
    - A big query is split (per account, per week), never skipped and never given a timeout that drops it
    - An empty output file is a failure, not a zero. A zero is a header row plus a row that says 0.
    - Cannot connect: stop and report the error. Never hand the owner a command you can run.
-6. **Review.** A fresh `audit` agent that did not write the SQL or the request checks joins (or the tool's event and property filters), date window, grain, the test-account filter and the definition against step 3. It changes nothing and returns its verdict: pass or fail, and why. The main session writes that verdict into the README under Checked by, word for word, with the agent and the date. The writer never signs off its own number. A fail goes back to step 5.
+6. **Review.** A fresh `audit` agent that did not write the SQL or the request checks joins (or the tool's event and property filters), date window, grain, the test-account filter and the definition against step 3.
+   - It re-runs every saved query read-only with the client in `company/data.md`, output to `NN-<name>.rerun.<ext>` next to the saved `NN-<name>.<ext>` in the pull folder (`01-active.sql` re-runs to `01-active.rerun.tsv`), and compares the two there. On the analytics route it repeats the saved request and saves the result the same way. A result that differs from the saved output is a fail. A reviewer that could not re-run a query says so in its verdict, and that is a fail, not a pass by reading.
+   - It stays read-only on the data and on the rest of the brain: the re-run files in that one pull folder are the only files it writes. Never the saved output, no other file, no subfolder, no temp folder.
+   - A check of its own that needs a new query comes back in the verdict as the SQL to run; the writer saves it as the next numbered file in step 5 before any number from it is quoted, and the reviewer then re-runs it to `NN-<name>.rerun.<ext>` like every other query.
+   - It returns its verdict: pass or fail, and why.
+   - The main session writes the `- Checked by:` line in the README, all on that one line: `<agent>, <date>, <pass or fail>: <the verdict's reason in one line>`. The full verdict, word for word, goes in a quote block under it. A second review replaces the line; the first one's fail moves to Known errors.
+   - The writer never signs off its own number. A fail goes back to step 5.
 7. **Source every number.** Each quoted number carries: query or request file, newest date in the data, filters, reviewer, pulled date. Example: `412 active accounts (01-active.sql, data to 2026-05-03, test accounts out, checked by audit agent, pulled 2026-05-04)`.
-8. **Report.** Lead with what we learn. Counts are the appendix.
+8. **Check, then report.** Write the answer to `<pull folder>/answer.md` and run `py -3 core/scripts/pull_check.py <pull folder> --answer <pull folder>/answer.md` (`python3` on Mac and Linux). The answer goes out only when the last line is `pull check: passed`: a filled `Checked by` line with a pass, every query numbered with non-empty output, every output with a matching re-run file (rows in any order), no subfolder, every cited file present, the answer query named and cited, and its output only the rows the Answer shape pins (no total or context row, the pinned row count; TSV and CSV only, so on the analytics route the reviewer checks the JSON rows against the shape). Each `note:` line names a number no saved output holds: show how it is worked out from saved output, or save the query it came from (step 5) and run the check again, or cut it. Then report. Lead with what we learn. Counts are the appendix.
    - One learning per line, the number that backs it after it
    - A learning from one account or one session is a lead, not a pattern; say so
    - Then the evidence checks from `core/rules/data.md` § How strong the evidence is: N, confounders, correlation only unless the method shows cause
@@ -62,24 +75,33 @@ Config: [`company/data.md`](../../../company/data.md). Schema notes: [`knowledge
 Same steps, with these on top.
 
 - Step 3 also pins: the flag or experiment name, the exposure rule (who counts as in each arm), start date, the primary metric, and the guardrail metrics. Write them before looking at results.
-- One query counts exposure per arm. Arms more than 10% apart from the planned split: say so first; the readout may be broken.
+- One query counts exposure per arm. Arms that fail the sample-ratio check in company/data.md (default: more than 10% off the planned split): say so first; the readout may be broken.
+- A chi-square threshold there: work out the test from that output (chi-square goodness of fit against the planned split) and put the counts, expected counts and p-value on its source line.
 - Compare arms on the same window and the same population. A before and after on one group is correlation, never cause; label it.
 - Report per metric: arm A, arm B, difference, N per arm. Small N or a short window is a watch item, not a result.
 - Name what else changed in the window (releases, pricing, an outage, a big account joining).
 - End with one line: keep, roll back, extend, or not enough data. That line is a recommendation; the owner decides.
-- Flag state comes from the flag tool's live state, not from a ticket that says it shipped.
+- Flag state comes from the flag tool's live state, not from a ticket that says it shipped. A flag shown as on may be on for the company's own account only: name the accounts it is on for.
 
 ## Analytics-tool route
 
 Same steps, folder, review and footer as a SQL pull; these replace step 5.
 
-- **Tool.** The connector `/connect` set up for COMPANY.md § Work tools row "Product analytics" (Amplitude, Mixpanel, PostHog, Google Analytics or another in `connectors/catalog.json`). No connector, or the call fails: ask the owner to export the chart or report and paste it, once.
+- **Tool.** The connector `/connect` set up for COMPANY.md § Work tools row "Product analytics" (Amplitude, Mixpanel, PostHog, Google Analytics or another in `connectors/catalog.json`). No connector, or the call fails: ask the owner to export the chart or report and paste it, once, plus a second export of the same saved chart as `NN-<name>.rerun.<ext>`; with no second export the answer says "not re-run: pasted export" and goes out as a lead, not a checked number.
 - **Request file.** `NN-<name>.request.md` before the call: tool and project, report or chart type, event and property names, filters, window and time zone, the exact call with its arguments (or, for a paste, the chart name and where the owner exported it from, with the date).
 - **Raw output.** `NN-<name>.json` or `.csv`, as the tool returned it or as pasted, unedited. An empty result is a failure, never a zero.
 - **Counts** come from the tool's query or metric API, never from its AI summary or a chart's caption
 - **Test accounts.** Exclude them with the tool's own filter (an existing cohort only, or a property on the account id) and name it in the README. The tool cannot filter them: say so under Known errors and label every number with it.
 - **Definitions.** An event-based count follows the metric definition the same way SQL does; a tool's built-in metric with another definition is named as such, never quoted as the KPI.
 - Footer: `41 conflict copies made (01-conflict-copies.request.md, Amplitude, data to 2026-11-24, test accounts out by cohort, checked by audit agent, pulled 2026-11-25)`
+
+## Data handoff
+
+When pulls go to someone else (a new owner, an analyst, a team taking over a metric).
+
+- Send only what a fresh query cannot give: past values the source no longer holds, traps that make a new query wrong, and why numbers moved
+- One history CSV per measure, one row per pull date, same definition only; a changed definition starts a new series
+- Readying the data means listing its errors under Known errors in each README, not pulling again or chasing causes
 
 ## README template
 
@@ -91,7 +113,11 @@ Same steps, folder, review and footer as a SQL pull; these replace step 5.
 - Definition: <numerator / denominator, or link to the metric definition>
 - Window: <start> to <end>; newest date in the data: <date>
 - Filters: test accounts out (<filter used>); <other filters>
-- Checked by: <reviewer agent or person>, <date>, <pass / fail and why>
+- Answer shape: <N rows, or one row per thing>: <the columns asked for>
+- Answer query: <NN-name.sql, the one query whose output answers the question>
+- Checked by: <reviewer agent or person>, <date>, <pass or fail>: <why, one line>
+
+  > <the reviewer's verdict, word for word>
 
 ## What we learn
 
@@ -126,6 +152,12 @@ Same steps, folder, review and footer as a SQL pull; these replace step 5.
 | A pull went ahead with the read-only role still a `<...>` placeholder | Step 1: any placeholder in § Connection or § Read-only role stops the pull and names the field |
 | The analytics tool was the only source, and the skill stopped at "database not configured" | Step 1 route pick; § Analytics-tool route |
 | The review brief told the `audit` agent to write into the README, and that agent changes nothing | Step 6: the agent returns its verdict; the main session writes Checked by |
+| An answer quoted numbers from a check query whose output went to `nul` and was never saved | Hard limit and step 4: every query, checks included, is a numbered file with its output; step 8's `pull_check.py` notes a number no saved output holds |
+| Numbers came from check queries in a `scratch/` subfolder outside the numbered list | Step 4: no subfolders, checks are numbered files; `pull_check.py` fails a subfolder |
+| The audit agent was called, but Checked by was left empty with the verdict in sub-bullets | Step 6: one `Checked by` line with the verdict on it; step 8: `pull_check.py` must pass before the answer goes out |
+| The query named as the answer returned more than was asked: a total row, a per-plan or window split, every country for a top-3 question, ten rows for a top 5 | Step 3 pins the Answer shape; step 5: the answer query returns exactly that, context goes in a separate numbered supporting query; `pull_check.py` fails a total or context row, ROLLUP, or a row count off the pinned one |
+| The reviewer signed off by reading only, since the client writes its output to a file and the reviewer changes nothing | Step 6: the reviewer re-runs every query and compares; could not re-run is a fail |
+| The sandbox blocked the reviewer from reading its own re-run output in a temp folder outside the brain, so a right answer failed review | Step 6: re-run output goes to `NN-<name>.rerun.<ext>` in the pull folder, the only files the reviewer writes; `pull_check.py` fails a missing or different re-run |
 
 ## Learn and improve
 

@@ -6,7 +6,7 @@ description: >-
 
 # Competitors
 
-Platform capabilities only: what they ship, what we ship, what we lack. No deals, pricing, funding or customer stories unless the owner asks.
+Scope per COMPANY.md § Competitor tiers row "Competitor scope: product only (default) / product and pricing / all": what they ship, what we ship, what we lack, plus pricing, deals or funding when the scope names them.
 
 Default sources are public: the competitor's site, docs, changelog and public demos or screenshots. A local copy (a clone, a site mirror, a folder of screenshots) is read in place when the owner has one (A.2a); it outranks public pages.
 
@@ -52,14 +52,14 @@ Before step 1 of any section, read this skill's rules folder and lessons file, f
 ## B. Refresh
 
 1. **Coverage list first.** Every competitor the last gaps file covered (newest file by the gaps name in COMPANY.md § Paths, read its `## Coverage`), plus every Tier 1 and Tier 2 file, plus every competitor with a local copy (A.2a). Write the list at the top of the new file under `## Coverage`, one status per name: new evidence (link), nothing new after <date> (newest page checked), or could not check (why). "Not re-checked" is never a status.
-2. **Fan out.** More than about 8 names: one background `research` agent per 5 competitors, all in one message:
+2. **Fan out.** One background `research` agent per competitor, all in one message (AGENTS.md § Fan out); leftovers go to the first agent free:
 
    ```text
    You are a subagent. Do not load the brain AGENTS.md or INDEX.md. Em dashes per PERSONAL.md § Writing taste. Read only; write nothing.
-   Competitors: <5 names>. For each: its local copy if it has one, read by this absolute path: <path> (Grep skips gitignored folders, so search by that path), then its changelog, blog, docs and product pages.
-   Report every product feature dated after <baseline date>, with URL and date. Product only: no deals, pricing, funding or customer stories.
+   Competitor: <name>. Its local copy if it has one, read by this absolute path: <path> (Grep skips gitignored folders, so search by that path), then its changelog, blog, docs and product pages.
+   Report every product feature dated after <baseline date>, with URL and date. Scope: <COMPANY.md § Competitor tiers, Competitor scope>; with product only, no deals, pricing, funding or customer stories.
    Nothing new: say "nothing dated after <date>" and name the newest dated page you saw. Could not open a source: say which and why.
-   Output per competitor: name | status | feature, date, URL (one line each).
+   Output: name | status | feature, date, URL (one line each).
    ```
 
 3. **Capture.** The main session saves each new page into `source/competitors/<name>/` (A.2), then update the canonical file: a dated section on top, newest first. A newer source that contradicts an older read wins; keep the older line with its date.
@@ -67,7 +67,7 @@ Before step 1 of any section, read this skill's rules folder and lessons file, f
 
 ## C. Gaps pass
 
-1. **Axis.** If the owner names no axis, ask one line: "A: screens and flows, or B: what they ship?"
+1. **Axis.** If the owner names no axis, ask one line, in the form PERSONAL.md § Replies sets: screens and flows, or what they ship?
 2. **Best source first.** Product screens beat docs, docs beat marketing, all beat earlier reads. A local copy, when there is one, comes first (A.2a). Seen in the product means shipped. Not seen: "not seen", never "missing".
 3. **Map to our names.** For each competitor feature, name our feature that does the same job, from the product terms file, before calling a gap:
    - Ships under our name: "have (<our name>)"
@@ -82,6 +82,7 @@ Before step 1 of any section, read this skill's rules folder and lessons file, f
 9. **No routing.** No team owner, staffing or meeting; never end on a which-team question.
 10. **Audit every row** the owner will see before showing, rows marked "none" or carried from an earlier pass included: each has its evidence link, its "have" or "partial" names our feature and its check (C.4), and no row matches a C.6 or C.7 drop.
 11. **Save** under the gaps file name (COMPANY.md § Paths, row Competitor gaps passes; default `knowledge/market/competitor-gaps-YYYY-MM-DD.md`), add the INDEX line, show with the template
+12. **Shown form** by PERSONAL.md § Replies, the `Difference lists:` row. `evidence inline` (default, or no row): the template as is. `short lines`: a few words per line, no evidence, sources or caveats inline; those stay in the saved gaps file
 
 ## Reply template
 
@@ -111,7 +112,7 @@ Coverage: <checked> of <listed> from <last gaps file> and the local copies; coul
 | Gaps we ship under another name | C.3: map to our names first |
 | A refresh skipped most of the baseline list as "not re-checked" | B.1: coverage list, one status per name, counts must match |
 | Gaps called from ticket status while the code shipped them | C.4: code beats ticket status |
-| Deal and pricing data mixed into product gaps | Top line: platform only |
+| Deal and pricing data mixed into product gaps | Top line: scope per COMPANY.md § Competitor tiers, Competitor scope (default product only) |
 | Features listed with no link to their evidence | A.3 and Rules: every line links its evidence |
 | Routed gaps to teams | C.9 |
 | A refresh stalled because no local copy existed | Top: public pages and docs are the default source |

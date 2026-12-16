@@ -11,7 +11,7 @@ It is a retrieval, synthesis and decision-support layer. It is not a wiki, a doc
 | Failure | Signs | Fix |
 | --- | --- | --- |
 | Bloat | Too many or too long files; the same concept in several areas; simple tasks load a lot | Merge duplicates, link instead of repeat, archive after pulling the lesson out |
-| Over-promotion | One comment becomes an insight; one opinion becomes a strategy tension | Re-apply [`../core/rules/memory-promotion.md`](../core/rules/memory-promotion.md): 2+ independent sources; move weak signals back to their digest |
+| Over-promotion | One comment becomes an insight; one opinion becomes a strategy tension | Re-apply the bar in [`../AGENTS.md`](../AGENTS.md) § User patterns and tensions (2+ independent sources) and the trail in [`../core/rules/memory-promotion.md`](../core/rules/memory-promotion.md); move weak signals back to their digest |
 | Hypothesis theater | Hypotheses nobody reads; risk areas filled for show; promoted ones with no decision | Keep only hypotheses a decision depends on; archive stale ones; check which ones changed a decision |
 | Tension pile-up | `knowledge/strategy.md` § Open tensions only grows; the same clash keeps coming back | Merge repeats; close obsolete ones with the owner; add only recurring, high-confidence tensions |
 | Retrieval sprawl | Whole folders loaded; history fills the context | Route through `INDEX.md`; load the smallest set (AGENTS.md § Loading limits) |
@@ -47,4 +47,4 @@ The key question each time: does the brain improve thinking, or only record it?
 - Every file, command and schema must earn its load cost; rarely used and not strategic means simplify or remove
 - The brain is a compressed, possibly stale copy of reality; question its own assumptions
 - Build for the brain that still works and is still trusted in 6 months, not the most elaborate one
-- Archive moves files verbatim ([`../core/rules/archiving.md`](../core/rules/archiving.md)); pruning never deletes history
+- Archive moves files verbatim ([`../.claude/rules/drafts-and-archiving.md`](../.claude/rules/drafts-and-archiving.md)); pruning never deletes history

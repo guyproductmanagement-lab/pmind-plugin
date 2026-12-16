@@ -12,7 +12,7 @@ Read at the start of every session, after AGENTS.md. Fill every `<...>` field. L
 - Stage and size: <e.g. "Series B, 120 people" / "public, 5,000 people">
 - Product terms file: [`product-terms.md`](./product-terms.md)
 - Feature names come from: <docs, the app's navigation, a glossary>
-<!-- The product terms file holds the real names of features, pages, columns and fields. Skills map competitor features and changelog items to these names. Never invent a product name that is not in it. -->
+<!-- The product terms file holds the real names of features, pages, columns and fields, plus internal words and acronyms. Skills map competitor features and changelog items to these names. Never invent a product name that is not in it. -->
 
 ## People and roles
 
@@ -26,7 +26,10 @@ Read at the start of every session, after AGENTS.md. Fill every `<...>` field. L
 | <name> | <sales or customer success lead> | <weekly changelog> |
 
 - Teams, in display order: <Team A>, <Team B>, <Team C>
-- Name the team, never a person, in anything shared outside the owner: <yes / no>
+- Name the team, never a person, in anything shared outside the owner: yes
+<!-- yes (default): no people's names as labels or possessives in tickets and published artifacts; use the team or the role. no: names allowed. -->
+- Role after a name: no
+<!-- no (default): where a person is named, no role after the name (core/rules/ticket-writing.md). yes: "<name>, <role>". -->
 
 ## Work tools
 
@@ -46,12 +49,6 @@ Read at the start of every session, after AGENTS.md. Fill every `<...>` field. L
 | Code repo | <path or URL, read-only, default branch name> | used by the optional `code-read` agent |
 | Production database | <none, or read-only connection notes> | used by the optional `prod-pull` agent |
 
-## Design and prototypes
-
-- Design rulings, the one home: [`design/DESIGN-DECISIONS.md`](./design/DESIGN-DECISIONS.md)
-- Where the design system lives: [`design/design-system.md`](./design/design-system.md)
-- Prototype repo, flags, publish and demo data: [`prototype.md`](./prototype.md)
-
 ## Channels
 
 <!-- Chat channels skills read. The brain reads them; it never posts without the owner's yes. -->
@@ -63,6 +60,10 @@ Read at the start of every session, after AGENTS.md. Fill every `<...>` field. L
 | Customer-reported bugs | <#channel / none> |
 | Competitor news | <#channel / none> |
 
+- Changelog post title: Release notes, <release date>
+<!-- The short post's title (the release-notes skill); <release date> is filled in. -->
+- Changelog item length: 25 words
+<!-- About this many words per changelog item; detail lives behind the link (the release-notes skill). -->
 - Changelog scope: features-and-integrations
 <!-- The release-notes skill reads this line. Presets: features-and-integrations, features, all-customer-visible, custom (core/skills/release-notes/SKILL.md § Scope). -->
 
@@ -72,6 +73,8 @@ Read at the start of every session, after AGENTS.md. Fill every `<...>` field. L
 
 - Projects: <PROJ->
 - Issues by team: <TEAM1->, <TEAM2->
+- Shipped states: <state, for team / none>
+<!-- Ticket states that count as shipped besides the tool's done state, and the teams they apply to (the release-notes skill). none (default): done only. -->
 
 ## Ticket defaults
 
@@ -83,7 +86,15 @@ Read at the start of every session, after AGENTS.md. Fill every `<...>` field. L
 - Labels: <label, label / none>
 - Jira project key: <KEY / none>
 - Issue type: <Story / Task / none>
+- Statistics in descriptions: no
+<!-- no (default): counts and ratios live in the measurement files, not in the ticket description. yes: a description may carry them. -->
+- Milestone names: M1: <outcome>
+<!-- The milestone name style (core/rules/ticket-writing.md, PRD check T23). Default "M1: <outcome>", in time order. -->
 <!-- Jira only: the project key and issue type a new ticket gets. Other ticket tools: none. -->
+- Assignee on tickets the owner asks for: none
+<!-- none (default): no assignee, like every other ticket. the owner: a ticket the owner asked for is assigned to the owner; this also needs assignees left out of § Write gates, "Never add to a ticket or project without being asked", or the gate flags the assignee. -->
+- Issues under a project: the brain drafts them
+<!-- the brain drafts them (default, /tickets). engineers write them: a new project ships as a description plus milestones, and the brain creates no issues under it. -->
 
 ## Quarter dates
 
@@ -102,13 +113,15 @@ Read at the start of every session, after AGENTS.md. Fill every `<...>` field. L
 
 ## Write gates
 
-<!-- Systems the brain may read freely but must not write to without the owner's explicit yes. One yes covers that piece of work for the session. -->
+<!-- Systems the brain may read freely but must not write to without the owner's explicit yes. How far one yes reaches: the "One yes covers" row. -->
 
 - Needs a yes before any write: <ticket tool>, <team chat>, <shared sheets>, <slides>
 - Never write at all: <e.g. the production database>
 - Never add to a ticket or project without being asked: <dates / assignees / priority / none>
 - Writes without asking: none
 <!-- none (default): every connected tool asks before each write. Or tool names, comma separated, the brain may write to without a yes. -->
+- One yes covers: that piece of work
+<!-- that piece of work (default): a yes covers the write it was given for. that tool for the session: one yes covers later writes to the same tool in this session. -->
 
 ## Test or internal accounts
 
@@ -125,10 +138,26 @@ Read at the start of every session, after AGENTS.md. Fill every `<...>` field. L
 - A Tier 3 signal alone never drives a product idea
 - Tier 1 names: <competitor, competitor / none>
 - Tier 2 names: <competitor, competitor / none>
+- Competitor scope: product only
+<!-- product only (default): what they ship, what we ship, what we lack; no deals, pricing, funding or customer stories unless the owner asks. product and pricing / all: the competitors skill adds them. -->
+
+## Review panel
+
+<!-- The adversarial personas core/rules/review-persona-panel.md runs. Default: Product, Engineering, CTO, Domain expert. Add, drop or rename seats to fit the org. -->
+
+- Seats: Product, Engineering, CTO, Domain expert
+
+## Source order
+
+<!-- Which source wins when two disagree. Blank or "default": the order in AGENTS.md § Which source wins. Or list your own order, strongest first. -->
+
+- Order: default
+- Live sources: copy
+<!-- copy (default): chat threads, meeting notes, tickets, shared docs and calendar events are saved word for word to source/ first (.claude/rules/source-preservation.md). pointer: they are fetched live by id or link and never copied; the brain keeps the id or link. -->
 
 ## Skill rules
 
-<!-- Where each skill finds its own files, when they live outside its folder. One row per skill, and per kind for a skill that has kinds (stress: prd, deck, changelog). Rules folder: every rules file in it is read before step 1. A blank cell, a <...> cell or no row: the file next to the skill's SKILL.md (core/skills/_learn.md § Where a skill's files live). "none" in Rules folder means the skill has no rules folder. PERSONAL.md § Skill rules holds rows for the owner's own rules. -->
+<!-- Where each skill finds its own files, when they live outside its folder. One row per skill, and per kind for a skill that has kinds (stress: prd, deck, changelog, analysis). Rules folder: every rules file in it is read before step 1. A blank cell, a <...> cell or no row: the file next to the skill's SKILL.md (core/skills/_learn.md § Where a skill's files live). "none" in Rules folder means the skill has no rules folder. PERSONAL.md § Skill rules holds rows for the owner's own rules. -->
 
 | Skill | Kind | Rules folder | Checks file | Run log | Lessons file |
 | --- | --- | --- | --- | --- | --- |
@@ -163,7 +192,7 @@ Read at the start of every session, after AGENTS.md. Fill every `<...>` field. L
 
 | Id | File | Repo | Written by | Hand edit |
 | --- | --- | --- | --- | --- |
-| <done-log> | <`knowledge/org/done-log.md`> | <`brain folder name`> | <`script path`> | <deny / warn> |
+| <done-log> | <`knowledge/org/done-log.md`> | <`brain folder name`> | <`core/scripts/build-done-log.py`> | <deny / warn> |
 
 ## Locks
 
@@ -197,3 +226,19 @@ Read at the start of every session, after AGENTS.md. Fill every `<...>` field. L
 | Check | Setting | Value |
 | --- | --- | --- |
 | <check id> | <Rule / setting name> | <`file.md § Section` / `value`, `value`> |
+
+## Gate
+
+<!-- Optional. The gate mod's own values (core/mods/gate/hooks/data.ts GateKeys): one row per key, Key a dotted path under gate, such as `engRepos`, `prodWords`, `teams`, `prd.optional` or `mods.marketplace`; Value its backticked items. PERSONAL.md § Gate rows win over these. No row: that check keeps its default or stays off. -->
+
+| Key | Value |
+| --- | --- |
+| <key> | <`value`, `value`> |
+
+### Ticket wording
+
+<!-- Optional. Words a PRD must not use for one ticket (gate.prd.wording). Pattern: a regex in backticks; Flags: i or blank; Unless: none, `strip: <regex>` (cut from the line before the match) or `skip: <regex>` (the line is skipped); Note: what to say instead. -->
+
+| Ticket | Pattern | Flags | Unless | Note |
+| --- | --- | --- | --- | --- |
+| <ticket> | <`regex`> | <i / blank> | <none / strip: `regex` / skip: `regex`> | <say X> |

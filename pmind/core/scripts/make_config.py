@@ -43,6 +43,15 @@ Keys from the layers (docs/mods.md § brain.config.json has the first set):
   deniedAgentTypes  PERSONAL § Agents, "Denied agent types"; "untyped" is a call with no type,
                     a trailing * a prefix
   replyExamples     PERSONAL § Replies, "Approved reply examples"
+  replies           PERSONAL § Replies: {callsPerQuestion, freeTextPointer}, from "Calls per
+                    question" (all in one ask / one at a time) and "Free-text pointer in questions"
+                    (yes/no); for a check row's whenConfig
+  deck              company/deck.md § Deck look: {slides}, "Slide count for a meeting deck" as "lo-hi"
+                    ("4 to 5" gives "4-5"); unset gives "", no check. ship.py reads it for a kind
+                    whose front matter says slides: config
+  autonomy          PERSONAL § Autonomy setting: {newIdea}, "New idea mid-session" (save and ask /
+                    build); build reads as save and ask under Propose and wait. The context mod's
+                    mid-task note reads it
   titles            PERSONAL § Titles: {rulesFile, examplesKept}
   private           PERSONAL § Private paths: camelCase(What) -> [paths]
   machines          PERSONAL § Machines: <machine> -> {platform, deniedAgentTypes, deniedCommands,
@@ -63,14 +72,15 @@ Keys from the layers (docs/mods.md § brain.config.json has the first set):
                     --no-home, never a problem here.
                     COMPANY and PERSONAL § Check settings (Check | Setting | Value) add more:
                     checks.<id>.<camelCase(Setting)> = the backticked values of Value, a list
-                    (person over company). Setting `Rule` is the one plain value: the home of a
+                    (person over company). Setting `Off` (`yes`) turns a context mod note off, no rule
+                    needed. Setting `Rule` is the one plain value: the home of a
                     check whose rule sits in an always-on file (AGENTS.md, CLAUDE.md, home-CLAUDE.md, the
                     rules index), where front matter would cost bytes in every session
                     or in an engine file; its § section is a heading, a markdown table
                     row's first cell, or text in a code file (section_anchor)
   agentColors       PERSONAL § Agents, the Agent type | Color table: {type: color}
-  fanOut            PERSONAL § Agents, "Fan-out threshold" and "Fan-out deny at twice the
-                    threshold" (yes/no); defaults 8 and yes
+  fanOut            PERSONAL § Agents, "Fan-out threshold", "Fan-out limit" (a sentence) and "Fan-out deny at twice the
+                    threshold" (yes/no); defaults 8, no limit and no
   browser           PERSONAL § Browser: {macApp}, "Mac app"
   commits           PERSONAL § Commits: {skip}, the backticked regexes of "Automatic commit
                     subjects", matched on a commit subject (the hash cut)
@@ -114,6 +124,9 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import install  # noqa: E402  (the one front matter reader)
+
 CONFIG_NAME = "brain.config.json"
 POINTER_NAME = "pm-brain.json"
 
@@ -122,9 +135,10 @@ DEFAULT_INDEX = {"maxBytes": 15360, "maxLines": 160}
 # PERSONAL.md § Writing taste and § Tightening strength. Neutral defaults: the owner sets their own taste.
 DEFAULT_WRITING = {"emDashes": "allowed", "bareLines": False, "bulletPeriods": "keep", "bulletCeiling": 30,
                    "floorPercent": 10, "emoji": "none", "exclamation": "allowed", "prdHeaders": "template",
-                   "neverWords": []}
+                   "neverWords": [], "deslop": "always"}
 WRITING_CHOICES = {
     "emDashes": ("allowed", "avoid", "zero"),
+    "deslop": ("always", "on ask"),
     "bulletPeriods": ("keep", "drop"),
     "emoji": ("none", "allowed"),
     "exclamation": ("allowed", "none"),
@@ -134,10 +148,11 @@ WRITING_CHOICES = {
 
 def choice(value: str | None, key: str) -> str:
     """A Writing taste value read as one of WRITING_CHOICES[key] (its first words), else the default.
-    "as in the template" reads as template."""
+    "as in the template" reads as template. Any non-letter may follow the choice, so "on ask. Run
+    /deslop only when ..." reads as on ask."""
     v = (clean(value) or "").lower().strip('"').strip()
     for c in WRITING_CHOICES[key]:
-        if v == c or v.startswith(c + " ") or v.startswith(c + ",") or (c == "template" and "template" in v):
+        if re.match(rf"{re.escape(c)}(?![a-z])", v) or (c == "template" and "template" in v):
             return c
     return DEFAULT_WRITING[key]
 
@@ -145,7 +160,7 @@ def choice(value: str | None, key: str) -> str:
 def never_words(value: str | None) -> list[str]:
     """The owner's own banlist, PERSONAL.md § Writing taste "Words I never use", quotes stripped."""
     return [w.strip('"').strip("'").strip() for w in split_list(value) if w.strip('"').strip("'").strip()]
-DEFAULT_FAN_OUT = {"threshold": 8, "block": True}
+DEFAULT_FAN_OUT = {"threshold": 8, "block": False}
 
 # A connector tool name prefix: mcp__claude_ai_<Name>__ or a self-hosted mcp__<server>__.
 PREFIX_RE = re.compile(r"mcp__(?:[A-Za-z0-9-]|_(?!_))+__")
@@ -863,36 +878,6 @@ def ticket_prefixes(body: str) -> dict:
     return {"projects": ids("Projects"), "issues": ids("Issues by team")}
 
 
-def front_matter(text: str) -> str:
-    text = text.replace("\r\n", "\n")
-    if not text.startswith("---\n"):
-        return ""
-    end = text.find("\n---", 4)
-    return text[4:end] if end > 0 else ""
-
-
-def fm_list(fm: str, key: str) -> list[str]:
-    """`key: [a, b]` or a block list under `key:`, quotes dropped."""
-    m = re.search(rf"^{re.escape(key)}:[ \t]*(.*)$", fm, flags=re.M)
-    if not m:
-        return []
-    inline = m.group(1).strip()
-    if inline.startswith("["):
-        items = inline.strip("[]").split(",")
-    elif inline:
-        items = [inline]
-    else:
-        items = []
-        for line in fm[m.end():].split("\n")[1:]:
-            b = re.match(r"^\s+-\s+(.*)$", line)
-            if not b:
-                if line.strip():
-                    break
-                continue
-            items.append(b.group(1))
-    return [i.strip().strip("'\"").strip() for i in items if i.strip().strip("'\"").strip()]
-
-
 def rules_roots(brain: Path, layers: Layers) -> list[str]:
     roots = [f"{l}/rules" for l in (layers.person, layers.company) if (brain / l / "rules").is_dir()]
     if not roots:
@@ -928,7 +913,8 @@ def checks_map(brain: Path, layers: Layers, roots: list[str], problem) -> dict:
     for path in check_files(brain, layers, roots):
         text = read(path)
         rel = path.relative_to(brain).as_posix()
-        for item in fm_list(front_matter(text), "checks"):
+        listed = install.front_matter(text)[0].get("checks") or []
+        for item in [listed] if isinstance(listed, str) else listed:
             cid, _, section = (s.strip() for s in item.partition("§"))
             if not cid:
                 continue
@@ -1075,6 +1061,7 @@ def generate(brain: Path, warn=lambda msg: None, live_tools: list[str] | None = 
             "exclamation": choice(field(taste, "Exclamation marks"), "exclamation"),
             "prdHeaders": choice(field(taste, "PRD headers"), "prdHeaders"),
             "neverWords": never_words(field(taste, "Words I never use")),
+            "deslop": choice(field(taste, "De-slop"), "deslop"),
         },
         "index": index_cap(brain),
         "fanOut": fan_out(personal.get("Agents", "")),
@@ -1084,11 +1071,46 @@ def generate(brain: Path, warn=lambda msg: None, live_tools: list[str] | None = 
     }
 
 
+REPLY_CHOICES = {"callsPerQuestion": ("all in one ask", "one at a time")}
+
+
+def reply_keys(replies: str) -> dict:
+    """PERSONAL § Replies rows a check row can gate on; the first choice is the default."""
+    def pick(row: str, key: str) -> str:
+        v = (clean(field(replies, row)) or "").lower()
+        return next((c for c in REPLY_CHOICES[key] if v.startswith(c)), REPLY_CHOICES[key][0])
+    return {"callsPerQuestion": pick("Calls per question", "callsPerQuestion"),
+            "freeTextPointer": yes(field(replies, "Free-text pointer in questions"), False)}
+
+
+def deck_keys(path: Path) -> dict:
+    """company/deck.md § Deck look, "Slide count for a meeting deck": {slides: "lo-hi"}, "" when unset."""
+    v = clean(field(sections(read(path)).get("Deck look", ""), "Slide count for a meeting deck")) or ""
+    m = re.match(r"(\d+)(?:\s*(?:-|\u2013|\u2014|to)\s*(\d+))?\b", v.lower())
+    if not m:
+        return {"slides": ""}
+    lo, hi = int(m.group(1)), int(m.group(2) or m.group(1))
+    return {"slides": f"{lo}-{hi}" if hi != lo else str(lo)}
+
+
+def autonomy_keys(body: str) -> dict:
+    """PERSONAL § Autonomy setting: {newIdea}. "build" holds only under Act and tell (AGENTS.md
+    § Design before build); anything else, and Propose and wait, read as "save and ask"."""
+    v = (clean(field(body, "New idea mid-session")) or "").lower()
+    mode = next((l.strip().lower() for l in body.split("\n") if l.strip() and not l.strip().startswith(("-", "*"))), "")
+    build = re.match(r"build(?![a-z])", v) is not None and not mode.startswith("propose and wait")
+    return {"newIdea": "build" if build else "save and ask"}
+
+
 def fan_out(agents: str) -> dict:
-    return {
+    out = {
         "threshold": number(field(agents, "Fan-out threshold"), DEFAULT_FAN_OUT["threshold"]),
         "block": yes(field(agents, "Fan-out deny at twice the threshold"), DEFAULT_FAN_OUT["block"]),
     }
+    limit = clean(field(agents, "Fan-out limit"))
+    if limit:
+        out["limit"] = limit
+    return out
 
 
 def agent_colors(agents: str) -> dict:
@@ -1129,9 +1151,9 @@ def check_settings(brain: Path, bodies: list[tuple[str, str]], checks: dict, pro
                     problem(f"check {cid}: {rel} has no heading '{section}'")
                 out.setdefault(cid, {})["rule"] = rule
             else:
-                out.setdefault(cid, {})[key] = vals
+                out.setdefault(cid, {})[key] = yes(vals[0], False) if key == "off" else vals
     for cid, v in out.items():
-        if "rule" not in v:
+        if "rule" not in v and set(v) != {"off"}:
             problem(f"check {cid} has settings in § Check settings but no rule: list it in a rules file's checks: front matter")
     return dict(sorted(out.items()))
 
@@ -1197,6 +1219,9 @@ def layer_keys(brain: Path, layers: Layers, company: dict, personal: dict, warn,
         "rulesIndex": rules_index(brain, layers),
         "agentLines": clean(field(agents, "Agent lines file")) or "",
         "replyExamples": clean(field(replies, "Approved reply examples")) or "",
+        "replies": reply_keys(replies),
+        "autonomy": autonomy_keys(personal.get("Autonomy setting", "")),
+        "deck": deck_keys(layers.company_file.parent / "deck.md"),
         "titles": {
             "rulesFile": clean(field(titles, "Title rules file")) or "",
             "examplesKept": number(field(titles, "Examples kept"), DEFAULT_EXAMPLES_KEPT),
@@ -1290,19 +1315,18 @@ def write_if_changed(path: Path, text: str) -> bool:
     return True
 
 
-def gates_off(path: Path, config: dict, home: Path) -> dict:
+def gates_off(path: Path, config: dict, home: Path | None) -> dict:
     """Drop the keys and lock rows of each gate turned off for this config (core/scripts/gates.py)."""
     try:
-        here = Path(__file__).resolve().parent
-        sys.path.insert(0, str(here))
         import gates
     except ImportError:
         return config
     return gates.strip_off(path, config, "config", home)
 
 
-def register(config_file: Path, home: Path) -> tuple[Path, bool]:
-    pointer = home / ".claude" / POINTER_NAME
+def register(config_file: Path, home: Path | None) -> tuple[Path, bool]:
+    import claude_config  # <home>/.claude when given, else CLAUDE_CONFIG_DIR, else ~/.claude
+    pointer = claude_config.claude_dir(home) / POINTER_NAME
     pointer.parent.mkdir(parents=True, exist_ok=True)
     # Keep every other key (the gate picker's answers and parked keys live here too).
     try:
@@ -1331,7 +1355,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="also write ~/.claude/pm-brain.json pointing at this brain's config")
     ap.add_argument("--tools", type=Path,
                     help="file of the session's tool names, one per line, to find the chat send tools")
-    ap.add_argument("--home", type=Path, default=Path(os.path.expanduser("~")), help=argparse.SUPPRESS)
+    ap.add_argument("--home", type=Path, help=argparse.SUPPRESS)  # tests; default CLAUDE_CONFIG_DIR, else ~/.claude
     args = ap.parse_args(argv)
 
     brain = args.brain.resolve()

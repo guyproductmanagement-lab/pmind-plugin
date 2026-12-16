@@ -1,9 +1,11 @@
 import type { CatchHandler, EngineInterface, HookOf } from 'claude-code'
 import { isReadTool, loadOrHint, strings, toolSuffix, toolWords } from '../shared/brain-config'
+import { slash } from '../brain-guard/paths'
 import { locks } from '../rule-locks/locks'
-import { checksFor, loadChecks, receiptFor, runChecks, sha256Hex, type CheckHit, type CheckRow } from '../shared/checks'
+import { checksFor, escapeRx, loadChecks, receiptFor, runChecks, sha256Hex, type CheckHit, type CheckRow } from '../shared/checks'
 import { config, data, owner, prototypeFolders, quoteNote, ruleNote } from '../data'
 import { askKey, draftsRoot, isOwnersPrompt, liveText, ownerPrompts, receiptsDir } from './ticket'
+import { normLine } from './ticket-checks'
 import { cleanupWarns, proseFields, ticketTextWarns } from './ticket-text'
 import { gateOf, isChatSend, isDocsWrite, isListedSend, prefixOf, serverWord, ticketRx } from './tools'
 
@@ -82,7 +84,6 @@ export const pageText = (html: string): string =>
     .replace(/<\/(?:p|div|li|h[1-6]|tr|br|section|article|header|footer)>/gi, '\n')
     .replace(/<[^>]+>/g, ' ')
 
-const slash = (p: string) => p.replace(/\\/g, '/')
 const isAbs = (p: string) => /^(?:[A-Za-z]:)?\//.test(slash(p))
 
 async function absPath($: Pick<EngineInterface, 'session' | 'env'>, p: string): Promise<string> {
@@ -104,15 +105,6 @@ const isPrototype = (p: string) => prototypeFolders().some(f => slash(p).toLower
 /** A line shorter than this after normalizing never ties a text to a draft. */
 export const MIN_LINE = 20
 
-/** One line as a send would carry it: no list marker, heading mark, emphasis or case. */
-export function normLine(line: string): string {
-  return line
-    .replace(/^\s*(?:(?:[-*+>]|•|#{1,6}|\d+[.)])\s+)*(?:\[[ xX]\]\s+)?/, '')
-    .replace(/[*_`~]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toLowerCase()
-}
 export const longLines = (text: string): string[] => text.split(/\r?\n/).map(normLine).filter(l => l.length >= MIN_LINE)
 
 const LINK_ONLY = /^(?:<?https?:\/\/\S+?>?|\[[^\]]*\]\(\S+\)|<https?:\/\/[^|>\s]+\|[^>]*>)[.,;:!?]*$/i
@@ -187,7 +179,7 @@ const mentions = (command: string, rel: string): boolean => {
   const c = slash(command)
   if (c.includes(slash(rel))) return true
   const base = rel.split('/').pop() ?? rel
-  return new RegExp(`(?:^|[\\s/'"=(])${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[\\s'";|)&>])`).test(c)
+  return new RegExp(`(?:^|[\\s/'"=(])${escapeRx(base)}(?=$|[\\s'";|)&>])`).test(c)
 }
 
 /** The send-receipt deny for this call, or undefined. */

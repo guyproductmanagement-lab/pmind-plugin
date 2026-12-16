@@ -32,25 +32,38 @@ const LAYERS_CONFIG = { brainRoot: '.', rulesRoots: ['layers/person/rules', 'lay
 const read = ($: Engine, file_path: string, agentId?: string) => $.tool.call({ tool: 'Read', file_path, ...(agentId ? { agentId } : {}) } as never)
 
 // --- .claude/rules/, the default roots -------------------------------------------------
+// Claude Code loads .claude/rules/ itself in a session at the brain root, so these run in a
+// brain subfolder, where only the loader does.
+const SUB = `${BRAIN}/drafts`
+
+test('at the brain root .claude/rules/ is left to Claude Code; the rulesRoots folders still load', async ($, on) => {
+  engine(on, { cwd: BRAIN, files: { ...classic(), ...LAYERS }, config: { ...LAYERS_CONFIG, rulesRoots: [...LAYERS_CONFIG.rulesRoots, '.claude/rules'] } })
+  expect(shown((await read($, `${BRAIN}/drafts/x.md`)).context)).toEqual(['layers/person/rules/writing/voice.md'])
+})
+
+test('in the home folder .claude/rules/ loads: nothing else loads it there', async ($, on) => {
+  engine(on, { cwd: HOME, files: classic(), env: { PM_BRAIN_CONFIG: `${BRAIN}/brain.config.json` } })
+  expect(shown((await read($, `${BRAIN}/INDEX.md`)).context)).toEqual(['.claude/rules/index-cap.md'])
+})
 
 test('a matching brain path gets the rule text once per agent loop', async ($, on) => {
-  engine(on, { files: classic() })
+  engine(on, { cwd: SUB, files: classic() })
   const r = await read($, `${BRAIN}/source/adhoc/x.md`)
   expect(shown(r.context)).toEqual(['.claude/rules/filing.md', '.claude/rules/source-preservation.md'])
   expect(r.context!.join('\n')).toContain('Source preservation')
   expect(r.context!.join('\n')).not.toContain('paths:\n')
-  const again = await $.tool.call({ tool: 'Edit', file_path: 'source/other.md', old_string: 'x', new_string: 'y' })
+  const again = await $.tool.call({ tool: 'Edit', file_path: `${BRAIN}/source/other.md`, old_string: 'x', new_string: 'y' })
   expect(again.context).toBeUndefined()
 })
 
 test('a non-matching brain path and a path outside the brain get nothing', async ($, on) => {
-  engine(on, { files: classic() })
+  engine(on, { cwd: SUB, files: classic() })
   expect((await read($, `${BRAIN}/scripts/x.py`)).context).toBeUndefined()
   expect((await read($, '/elsewhere/source/x.md')).context).toBeUndefined()
 })
 
 test('decisions/x.md gets its three rules; INDEX.md only the cap', async ($, on) => {
-  engine(on, { files: classic() })
+  engine(on, { cwd: SUB, files: classic() })
   const r = await $.tool.call({ tool: 'Write', file_path: `${BRAIN}/decisions/x.md`, content: 'x' })
   expect(shown(r.context).sort()).toEqual(['.claude/rules/filing.md', '.claude/rules/linking-and-citing.md', '.claude/rules/schemas-and-index.md'])
   const i = await $.tool.call({ tool: 'Edit', file_path: `${BRAIN}/INDEX.md`, old_string: 'a', new_string: 'b' })
@@ -94,14 +107,14 @@ test('a config that does not parse passes every call', async ($, on) => {
 })
 
 test('a denied or failed call adds nothing and records nothing', async ($, on) => {
-  engine(on, { files: classic(), deny: ['Read'] })
+  engine(on, { cwd: SUB, files: classic(), deny: ['Read'] })
   expect((await read($, `${BRAIN}/INDEX.md`)).context).toBeUndefined()
   expect((await $.tool.call({ tool: 'Edit', file_path: `${BRAIN}/INDEX.md`, old_string: 'a', new_string: 'b' })).context?.length).toBe(1)
 })
 
 test('an unchanged rules file is parsed once', async ($, on) => {
   const reads: string[] = []
-  engine(on, { files: classic(), reads })
+  engine(on, { cwd: SUB, files: classic(), reads })
   await read($, `${BRAIN}/source/one.md`)
   reads.length = 0
   expect((await read($, `${BRAIN}/source/two.md`)).context).toBeUndefined()
@@ -121,7 +134,7 @@ test('a session started in the brain gets the rules: Claude Code never loads the
 })
 
 test('a rule shown to one subagent still reaches its sibling and the main thread, once each', async ($, on) => {
-  engine(on, { files: classic() })
+  engine(on, { cwd: SUB, files: classic() })
   const at = (agentId?: string) => read($, String.raw`\work\brain\knowledge\product\deck-review\checks.md`, agentId)
   const filing = (r: { context?: readonly string[] }) => shown(r.context).filter(p => p === '.claude/rules/filing.md').length
   expect(filing(await at('a1'))).toBe(1)
@@ -132,7 +145,7 @@ test('a rule shown to one subagent still reaches its sibling and the main thread
 })
 
 test('filing.md is injected on knowledge/, decisions/ and source/ files', async ($, on) => {
-  engine(on, { files: classic() })
+  engine(on, { cwd: SUB, files: classic() })
   for (const f of ['knowledge/product/a.md', 'decisions/2026-11-21-x.md', 'source/adhoc/y.md']) {
     expect(shown((await read($, `${BRAIN}/${f}`, f)).context)).toContain('.claude/rules/filing.md')
   }
@@ -185,7 +198,7 @@ test('globs, front matter and paths', () => {
 const MSGS = [{ role: 'user' as const, text: 'summary', toolUses: [] }]
 
 test('after a compaction of the main conversation a rule is shown again', async ($, on) => {
-  engine(on, { files: classic() })
+  engine(on, { cwd: SUB, files: classic() })
   on('session.compact', () => ({ messages: MSGS }))
   expect((await read($, `${BRAIN}/source/a.md`)).context?.length).toBe(2)
   expect((await read($, `${BRAIN}/source/b.md`)).context).toBeUndefined()
@@ -194,7 +207,7 @@ test('after a compaction of the main conversation a rule is shown again', async 
 })
 
 test('a subagent compaction shows that subagent its rules again, not the main thread; a skipped one changes nothing', async ($, on) => {
-  engine(on, { files: classic() })
+  engine(on, { cwd: SUB, files: classic() })
   let skip = false
   on('session.compact', () => (skip ? { skip: 'no' } : { messages: MSGS }))
   expect((await read($, `${BRAIN}/source/a.md`)).context?.length).toBe(2)
@@ -208,7 +221,7 @@ test('a subagent compaction shows that subagent its rules again, not the main th
 })
 
 test('after /clear a rule is shown again', async ($, on) => {
-  engine(on, { files: classic() })
+  engine(on, { cwd: SUB, files: classic() })
   on('session.end', (_, e) => ({ sessionId: e.sessionId }))
   expect((await read($, `${BRAIN}/source/a.md`)).context?.length).toBe(2)
   await $.session.end({ reason: 'clear', sessionId: 's1', resume: {} } as never)

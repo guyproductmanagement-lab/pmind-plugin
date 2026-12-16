@@ -4,6 +4,7 @@ import { askKey, isTicketTool, noteTicketKept, ticketYes } from './send-door'
 import { permissionLog } from './permission-log'
 import { config, gateKeys, pushLocked, stagingRoots, engReadOnly } from './data'
 import { section, strings } from './shared/brain-config'
+import { escapeRx as esc } from './shared/checks'
 
 // The one permission decider. A permission dialog stays for the owner when
 //   1. the gate itself asked on this call: its classic.PreToolUse chain (rule-locks, build-gate,
@@ -68,7 +69,6 @@ export const STAYS = {
   manualRead: /^(get_|search_|list_|query_|give_feedback$)/,
 }
 
-const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 /** The chat tool (config chat.connectorPrefix, writeGates.deny): its dialogs stay. */
 function isChatTool(tool: string): boolean {
   const chat = section(config(), 'chat').connectorPrefix

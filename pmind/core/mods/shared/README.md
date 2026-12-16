@@ -10,12 +10,13 @@ The hook files more than one mod uses, one copy each. Not a mod and never instal
 
 | File | What it holds | Used by |
 | --- | --- | --- |
-| `brain-config.ts` | finds and reads `brain.config.json`; `checkRule(config, id)` reads `checks.<id>.rule` | every mod with hooks |
-| `combine.ts` | `chain()`: several modules' hooks on one event, in order, each with its own next and catch | gate, agents-pane, context |
-| `prompt.ts` | `isMachinePrompt`, `isOwnerPrompt`, `isOwnerPromptStrict`: whether a prompt is the owner's or machine-made | gate, reply-check, context |
+| `brain-config.ts` | finds and reads `brain.config.json`; `checkRule(config, id)` reads `checks.<id>.rule` | every mod with hooks but next-steps |
+| `combine.ts` | `chain()`: several modules' hooks on one event, in order, each with its own next and catch | gate, context |
+| `prompt.ts` | `isMachinePrompt`, `isOwnerPrompt`, `isOwnerPromptStrict`: whether a prompt is the owner's or machine-made | gate, reply-check, context, auto-title |
 | `correction.ts` | `isCorrection`: whether the owner's prompt corrects the model; imports `prompt.ts` | reply-check, context |
 | `tickets.ts` | ticket and PR id patterns; team keys from config `ticketPrefixes` | reply-check |
 | `python.ts` | finds a real python, skips Store stubs, reports a missing one | reply-check |
 | `shell.ts` | quote-aware Bash reading, paths | gate |
-| `fires.ts` | `fire()`: one line per check fired to `~/.claude/mod-fires/<YYYY-MM>.jsonl`; never throws | every mod with checks |
-| `checks.ts` | `runChecks()` and the checks.json reader, the TS twin of `core/scripts/checks/lib.py` (schema: `core/scripts/checks/SCHEMA.md`) | gate, reply-check |
+| `fires.ts` | `fire()`: one line per check fired to `<fires dir>/<YYYY-MM>.jsonl`, the dir `core/scripts/ship.py` uses (config `fires.dir`, else `<brain>/.pm-brain/mod-fires`; no config, no log); never throws; imports `brain-config.ts` | every mod with checks |
+| `checks.ts` | `runChecks()` and the checks.json reader, the TS twin of `core/scripts/checks/lib.py` (schema: `core/scripts/checks/SCHEMA.md`) | gate, reply-check, context |
+| `artifacts.ts` | `publishKind()`: whether an artifact call is a first publish or a sharing change (a republish passes) | context, gate |

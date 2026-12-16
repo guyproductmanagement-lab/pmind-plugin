@@ -1,7 +1,7 @@
 import type { On } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
-import { parseProbe, resetFacts, resetModes } from '../hooks/register'
-import { SET_CLIPBOARD_STDIN } from '../hooks/rules'
+import { parseProbe, readSettings, resetFacts, resetModes } from '../hooks/register'
+import { RULES, SETUP_RULES, SET_CLIPBOARD_STDIN } from '../hooks/rules'
 import { resetConfigCache } from '../hooks/shared/brain-config'
 
 const MAC_PROBE = 'CF_OS=Darwin\nCF_PY3=1\nCF_TSAPP=1\nCF_BSDSED=1\n'
@@ -315,7 +315,7 @@ test('an rm of a temp file in a repo gets the note with the scratchpad seen earl
 const RM_RULE = 'person/rules/general/agent-lines.md § Agents'
 const fires = (w: World) =>
   Object.entries(w.files)
-    .filter(([k]) => k.includes('/.claude/mod-fires/'))
+    .filter(([k]) => k.includes('/.pm-brain/mod-fires/'))
     .flatMap(([, v]) => v.trim().split('\n').map(l => JSON.parse(l)))
 
 test('with a config: the scratch-rm note names the owner and its rule, and logs one warn fire', async ($, on) => {
@@ -370,4 +370,62 @@ test('Windows scratchpad: an rm there gets the note, as C:/, /c/ and backslash p
   const r4 = await $.tool.call({ tool: 'Bash', command: 'rm C:/Users/me/notes/knowledge/a.md' })
   expect(r4.context).toBeUndefined()
   expect(w.ran).toHaveLength(4)
+})
+
+// ---------------------------------------------------------------- options (ported from a mods repo)
+
+test('readSettings: defaults on, every switch read from booleans or text', () => {
+  const d = readSettings(undefined)
+  expect([d.rewriteInPlace, d.warnTwoRepoCommit, d.fireLog, d.disabled.size, d.rules.length]).toEqual([true, true, true, 0, RULES.length])
+  expect([...d.setupRules]).toEqual([...SETUP_RULES])
+  const o = readSettings({ disabledRules: ' zsh-equals-word, unroll-for-loop ', rewriteInPlace: 'off', warnTwoRepoCommit: false, fire_log: 'no' })
+  expect([o.rewriteInPlace, o.warnTwoRepoCommit, o.fireLog]).toEqual([false, false, false])
+  expect(o.rules.map(r => r.name)).not.toContain('zsh-equals-word')
+  expect(o.rules).toHaveLength(RULES.length - 1)
+  expect([...o.setupRules]).toEqual(['inline-shell-var'])
+})
+
+test('disabledRules: a turned-off rule is not applied, the others still are', { options: { disabledRules: ['zsh-equals-word'] } }, async ($, on) => {
+  const w = world(on, MAC_PROBE)
+  await $.classic.UserPromptSubmit({ prompt: 'go', permission_mode: 'default' })
+  const r = await $.tool.call({ tool: 'Bash', command: 'echo ====; python a.py' })
+  expect(w.ran).toEqual(['echo ====; python3 a.py'])
+  expect(r.context?.[0]).toContain('[mac-python3]')
+})
+
+test('disabledRules: a setup rewrite and a note tag can be turned off', { options: { disabledRules: ['unroll-for-loop', 'scratch-rm'] } }, async ($, on) => {
+  const w = world(on, MAC_PROBE)
+  await $.classic.UserPromptSubmit({ prompt: 'go', permission_mode: 'default' })
+  const loop = 'for c in a b; do echo $c; done'
+  const r = await $.tool.call({ tool: 'Bash', command: loop })
+  expect(w.ran).toEqual([loop])
+  expect(r.context?.[0]).toContain('[setup-prefix]')
+  const rm = `rm -rf ${SCRATCH}/thumbs`
+  const r2 = await $.tool.call({ tool: 'Bash', command: rm })
+  expect(r2.context).toBeUndefined()
+})
+
+test('rewriteInPlace off: the fix is handed back even in default mode', { options: { rewriteInPlace: false } }, async ($, on) => {
+  const w = world(on, MAC_PROBE)
+  await $.classic.UserPromptSubmit({ prompt: 'go', permission_mode: 'default' })
+  const r = await $.tool.call({ tool: 'Bash', command: 'echo ====' })
+  expect(w.ran).toEqual([])
+  expect(r.deny).toContain("echo '====' [zsh-equals-word]")
+})
+
+test('warnTwoRepoCommit off: a double commit across a cd runs with no note', { options: { warnTwoRepoCommit: false } }, async ($, on) => {
+  const w = world(on, MAC_PROBE)
+  const c = 'cd ~/a && git commit -m x && cd ~/b && git commit -m y'
+  const r = await $.tool.call({ tool: 'Bash', command: c })
+  expect(w.ran).toEqual([c])
+  expect(r.context).toBeUndefined()
+})
+
+test('fire_log off: a rewrite logs no fire', { options: { fire_log: false } }, async ($, on) => {
+  withConfig({ brainRoot: '.' })
+  const w = world(on, MAC_PROBE)
+  await $.classic.UserPromptSubmit({ prompt: 'go', permission_mode: 'default' })
+  await $.tool.call({ tool: 'Bash', command: 'echo ====' })
+  expect(w.ran).toEqual(["echo '===='"])
+  expect(fires(w)).toEqual([])
 })

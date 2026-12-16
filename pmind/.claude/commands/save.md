@@ -33,13 +33,15 @@ Brain root: see [`load.md`](./load.md). Optional input: what to save and where (
    git add -p <file>   # a file another window also edits: stage only your hunks
    ```
 
-6. **INDEX cap**, if INDEX.md changed: `wc -c INDEX.md` (ceiling 15360 bytes, which is 15KB, or 160 lines). One line per thread, title plus link. Fix it in the same save.
+6. **INDEX cap**, if INDEX.md changed: `wc -c INDEX.md` against the cap in [`.claude/rules/index-cap.md`](../rules/index-cap.md) (brain.config.json `index`). Fix it in the same save.
 7. **Commit by path**, with a real, specific message. Then push only when a remote named `origin` exists: the owner's optional **private** copy on GitHub (or any git host). Never push to `upstream`, the public repo the brain was cloned from: the brain holds company data.
+   - PERSONAL.md § Commits, the `Push after commit:` row. `to origin when it exists` (default, or no row): as above. `only on ask`: commit, and push only when the owner asks for it in that message
    - No `origin`: commit only. Once per session, one line in the report: "This brain lives on this computer only. For a private copy on GitHub: create a private repo, then `git remote add origin <url>` and `git push -u origin main`."
    - One computer needs no `origin`; a second computer needs it, plus [`docs/machine-sync.md`](../../docs/machine-sync.md) for what lives outside the brain
 
    ```bash
    git commit -q -m "<specific message>" -- <each file this save wrote> && git log --oneline -1
+   # only when the `Push after commit:` row is `to origin when it exists` (default), or the owner asked to push in this message
    git remote get-url origin >/dev/null 2>&1 && git push -q origin HEAD
    ```
 
@@ -64,8 +66,8 @@ The owner asks for a save point: park now.
 
 - Commit without asking; saving every step is the default. Nothing changed: say so, no empty commit.
 - Keep binaries and copyrighted material out of commits
-- Never stash, checkout, restore or reset
+- Never stash, checkout, restore, reset or clean
 
 ## Learn and improve
 
-Lessons: `<brain>/.claude/commands/lessons/save.md`. Loop: [`core/skills/_learn.md`](../../core/skills/_learn.md).
+Lessons: the lessons file in this command's Skill rules row (COMPANY.md or PERSONAL.md § Skill rules), else `<brain>/.claude/commands/lessons/save.md`. Loop: [`core/skills/_learn.md`](../../core/skills/_learn.md).

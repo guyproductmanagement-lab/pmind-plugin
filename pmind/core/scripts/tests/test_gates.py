@@ -10,7 +10,6 @@ ENGINE = SCRIPTS.parents[1]
 sys.path.insert(0, str(SCRIPTS))
 sys.path.insert(0, str(SCRIPTS / "tests"))
 import gates  # noqa: E402
-from _fixture import needs_mods  # noqa: E402
 import make_config  # noqa: E402
 
 ORDER = ["send-door", "tool-writes", "publish-checks", "reply-checks", "rule-locks",
@@ -78,7 +77,6 @@ class GatesTest(unittest.TestCase):
             self.assertNotIn("\u2014", json.dumps(g, ensure_ascii=False))
         self.assertEqual(len(gates.load_gates()), 9)
 
-    @needs_mods
     def test_mod_switches_name_mods_that_exist(self):
         for g in gates.load_gates():
             if "mod" in g["switch"]:

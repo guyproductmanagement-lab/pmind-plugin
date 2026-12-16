@@ -1,19 +1,26 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { EngineInterface, PluginOptions, Register } from 'claude-code'
 
 import type { AutoTitlePending } from '../types'
-import { checkRule, int, loadOrHint, section, type BrainConfig } from './shared/brain-config'
+import { checkRule, homeOf, int, loadOrHint, section, type BrainConfig } from './shared/brain-config'
 import { fire, type FireAnswer } from './shared/fires'
+import { isMachinePrompt, LEAD_REMINDERS } from './shared/prompt'
+import { titleFeedback, withCorrection } from './title-feedback'
 import { titleRules } from './title-rules'
+import { DEFAULT_RULES_FILE, SEED_RULES } from './title-seed'
 
-// Replaces the settings hook UserPromptSubmit -> .claude/hooks/auto-title.sh.
-//
 // brain.config.json:
 //   titles.rulesFile     the title rules file, relative to brainRoot; its "Session title rules"
-//                        section (or the whole file) goes to Haiku. No config or no file: no rules.
+//                        section (or the whole file) goes to Haiku. Unset or no config: the file
+//                        DEFAULT_RULES_FILE under home, else the seed rules in title-seed.ts.
 //   titles.examplesKept  how many example lines of that section go to Haiku, newest (last) first
 //                        kept; unset: all
-//   checks.<id>.rule     the rule each check names in its fire: harness-title, hand-title, retitle
+//   checks.<id>.rule     the rule each check names in its fire: harness-title, hand-title,
+//                        retitle, feedback
+//
+// plugin.json userConfig:
+//   model                the model that writes titles (default claude-haiku-5-5)
+//   learnFromComments    a prompt that comments on the title is saved to the rules file (default on)
 //
 // The only title API the engine has is the `sessionTitle` field of a
 // UserPromptSubmit (or SessionStart) result, read when that hook returns. So
@@ -29,47 +36,44 @@ import { titleRules } from './title-rules'
 //   5. a title we did not set (a rename by the owner or by Claude, or a session that
 //      already had a title) is never changed again.
 //   6. a Haiku answer made of harness words ("Subagent Handback") is dropped.
+//   7. a prompt that comments on the title ("the title should be X", "bad title", "keep the
+//      title") is appended verbatim, with the date, to the rules file. "Should be X" sets X now
+//      and keeps it; "keep" keeps the current title; any other comment asks Haiku again. Such a
+//      prompt does not count toward the 5.
 
-const MODEL = 'claude-haiku-5-5'
+export const DEFAULT_MODEL = 'claude-haiku-5-5'
 const TIMEOUT_MS = 15_000
 const MAX_TITLE = 60
 export const MOD = 'auto-title'
 const EVERY = 5
 const KEPT_CHARS = 1000
 const STALE_MS = 60_000
+// Rules plus a long tail of corrections: keep the rules at the top and the newest corrections.
+const RULES_CAP = 12_000
 
 const pending = atom({ plugin: 'auto-title', key: 'pending' } as const, null)
 
 /** Prompt sources that a person wrote; the rest are machine-made turns. */
 const REAL_SOURCES = new Set([undefined, 'user', 'sdk'])
 
+export type Options = { model: string; learnFromComments: boolean }
+
+/** The plugin's userConfig values, with bad or missing ones set to defaults. */
+export const readOptions = (o: PluginOptions | undefined): Options => {
+  const model = typeof o?.model === 'string' ? o.model.trim() : ''
+  const learn = o?.learnFromComments
+  return {
+    model: model === '' ? DEFAULT_MODEL : model,
+    learnFromComments: !(learn === false || (typeof learn === 'string' && /^(false|0|no|off)$/i.test(learn.trim()))),
+  }
+}
+
 export const firstWords = (prompt: string): string =>
   prompt.split(/\s+/).filter(Boolean).slice(0, 3).join(' ')
 
-/**
- * Line starts that mark text the harness wrote, not the owner: subagent hand-backs,
- * task notifications, system reminders, local-command records. The classic
- * payload's `source` should say `system` for these, but it may be missing
- * while that field rolls out, so the text is checked too.
- */
-const MACHINE_MARKERS = [
-  'Another Claude session sent a message:',
-  '<agent-message',
-  '[Subagent hand-back]',
-  '<task-notification',
-  '[SYSTEM NOTIFICATION',
-  '<system-reminder',
-  '<local-command-caveat',
-  '<local-command-stdout',
-  '<local-command-stderr',
-  '<command-name',
-  '<command-message',
-  '<command-args',
-]
-
 const isMachineLine = (line: string): boolean => {
   const t = line.trimStart()
-  return MACHINE_MARKERS.some(m => t.startsWith(m))
+  return t !== '' && isMachinePrompt(t)
 }
 
 /**
@@ -80,13 +84,7 @@ const isMachineLine = (line: string): boolean => {
  * text and stays.
  */
 export const ownWords = (prompt: string): string => {
-  let text = prompt.trim()
-  for (;;) {
-    const m = /^<system-reminder>[\s\S]*?<\/system-reminder>/.exec(text)
-    if (m === null) break
-    text = text.slice(m[0].length).trim()
-  }
-  const lines = text.split('\n')
+  const lines = prompt.trim().replace(LEAD_REMINDERS, '').split('\n')
   const cut = lines.findIndex(isMachineLine)
   return (cut === -1 ? lines : lines.slice(0, cut)).join('\n').trim()
 }
@@ -121,12 +119,14 @@ export const isHarnessTitle = (title: string): boolean => {
   return words.every(w => HARNESS_WORDS.has(w))
 }
 
-/** The model's reply cut the way the shell hook cut it: first line, no quotes, 60 chars. */
+/** The model's reply as a title: first line, no quotes, 60 chars. */
 export const cleanTitle = (text: string): string =>
   (text.trim().split('\n')[0] ?? '').replaceAll('"', '').slice(0, MAX_TITLE).trim()
 
+type Cfg = { config: BrainConfig; brainRoot: string } | undefined
+
 /** The config, read fresh; undefined when there is none. Never throws. */
-const readConfig = async ($: EngineInterface): Promise<{ config: BrainConfig; brainRoot: string } | undefined> => {
+const readConfig = async ($: EngineInterface): Promise<Cfg> => {
   try {
     const l = await loadOrHint($, MOD)
     return l.config === undefined ? undefined : { config: l.config, brainRoot: l.brainRoot }
@@ -135,35 +135,84 @@ const readConfig = async ($: EngineInterface): Promise<{ config: BrainConfig; br
   }
 }
 
-/** The rules text from config `titles.rulesFile`, cut by `titleRules`; '' when there is none. */
-const readRules = async ($: EngineInterface): Promise<string> => {
-  const l = await readConfig($)
-  if (l === undefined) return ''
-  const titles = section(l.config, 'titles')
+/** The config read at most once, on first use: one per prompt hook, one per model ask. */
+const configOnce = ($: EngineInterface): (() => Promise<Cfg>) => {
+  let p: Promise<Cfg> | undefined
+  return () => (p ??= readConfig($))
+}
+
+/**
+ * The rules file: config `titles.rulesFile`, else DEFAULT_RULES_FILE under home. `seeded` is true
+ * for the default file, whose text is the seed rules until it exists. Undefined: no path at all.
+ */
+const rulesFile = async ($: EngineInterface, l: Cfg): Promise<{ path: string; kept?: number; seeded: boolean } | undefined> => {
+  const titles = l === undefined ? {} : section(l.config, 'titles')
   const file = typeof titles.rulesFile === 'string' ? titles.rulesFile.trim().replace(/\\/g, '/') : ''
-  if (file === '') return ''
-  const path = /^([A-Za-z]:)?\//.test(file) ? file : `${l.brainRoot}/${file.replace(/^\.\//, '')}`
-  const kept = int(titles, 'examplesKept', 0)
+  if (file !== '' && l !== undefined) {
+    const kept = int(titles, 'examplesKept', 0)
+    const path = /^([A-Za-z]:)?\//.test(file) ? file : `${l.brainRoot}/${file.replace(/^\.\//, '')}`
+    return { path, seeded: false, ...(kept > 0 ? { kept } : {}) }
+  }
   try {
-    return titleRules(String(await $.fs.read(path)), kept > 0 ? kept : undefined)
+    const home = await homeOf($)
+    return home === '' ? undefined : { path: `${home}/${DEFAULT_RULES_FILE}`, seeded: true }
   } catch {
-    return ''
+    return undefined
+  }
+}
+
+/** The text of the rules file; the seed for a default file not yet written; undefined when unreadable. */
+const rulesText = async ($: EngineInterface, f: { path: string; seeded: boolean } | undefined): Promise<string | undefined> => {
+  if (f === undefined) return SEED_RULES
+  try {
+    return String(await $.fs.read(f.path))
+  } catch {
+    return f.seeded ? SEED_RULES : undefined
+  }
+}
+
+/** The rules text Haiku reads, cut by `titleRules` and RULES_CAP; '' when there is none. */
+const readRules = async ($: EngineInterface, l: Cfg): Promise<string> => {
+  const f = await rulesFile($, l)
+  const text = await rulesText($, f)
+  if (text === undefined) return ''
+  const rules = titleRules(text, f?.kept)
+  if (rules.length <= RULES_CAP) return rules
+  const half = RULES_CAP / 2
+  return `${rules.slice(0, half)}\n[...]\n${rules.slice(-half)}`
+}
+
+/** Appends a title comment to the rules file. True when written, false for a repeat. Never throws. */
+const saveCorrection = async ($: EngineInterface, l: Cfg, own: string, current: string): Promise<boolean> => {
+  try {
+    const f = await rulesFile($, l)
+    if (f === undefined) return false
+    // A named file that does not exist yet starts with the comment.
+    const text = await rulesText($, f)
+    const date = new Date(await $.clock.now()).toISOString().slice(0, 10)
+    const next = withCorrection(text ?? '', own, current, date)
+    if (next === undefined) return false
+    await $.fs.write(f.path, next)
+    return true
+  } catch {
+    return false
   }
 }
 
 /** One fire line for a title check, its rule from config `checks.<check>.rule`. Never throws. */
-const logFire = async ($: EngineInterface, check: string, answer: FireAnswer): Promise<void> => {
+const logFire = async ($: EngineInterface, cfg: () => Promise<Cfg>, check: string, answer: FireAnswer, detail?: string): Promise<void> => {
   try {
-    const l = await readConfig($)
-    await fire($, { mod: MOD, check, answer, rule: checkRule(l?.config, check) })
+    const l = await cfg()
+    await fire($, { mod: MOD, check, answer, rule: checkRule(l?.config, check), ...(detail ? { detail } : {}) })
   } catch {
     // a log is never worth an error
   }
 }
 
+const TAIL = ' Follow these rules, examples and corrections exactly. Output only the title, no quotes or punctuation.'
+
 const firstAsk = (prompt: string): string =>
-  `Write a title for a work session that starts with the message below.`
-  + ` Follow these rules and examples exactly. Output only the title, no quotes or punctuation.
+  `Write a title for a work session that starts with the message below.${TAIL}
 
 {RULES}
 
@@ -179,28 +228,33 @@ const retitleAsk = (current: string, recent: string[]): string =>
   + ` Write a new title only when the overall work changed, for example from research to a prototype.`
   + ` A new question inside the same work keeps the title.`
   + NO_HARNESS
-  + ` Follow these rules and examples exactly. Output only the title, no quotes or punctuation.
+  + `${TAIL}
 
 {RULES}
 
 Messages:
 ${recent.map((m, i) => `${i + 1}. ${m}`).join('\n')}`
 
-/** For a hand title made of harness words: a fresh title from the recent prompts only, since that title says nothing. */
-const contextAsk = (recent: string[]): string =>
+/**
+ * A fresh title from the recent prompts only: for a hand title made of harness words, since that
+ * title says nothing, and after a comment that judged the title `avoid`.
+ */
+const contextAsk = (recent: string[], avoid?: string): string =>
   `Write a title for a work session from its last ${recent.length} messages below: the overall work they are about.`
+  + (avoid ? ` The user rejected the title "${avoid}"; write a different one.` : '')
   + NO_HARNESS
-  + ` Follow these rules and examples exactly. Output only the title, no quotes or punctuation.
+  + `${TAIL}
 
 {RULES}
 
 Messages:
 ${recent.map((m, i) => `${i + 1}. ${m}`).join('\n')}`
 
-const askModel = async ($: EngineInterface, ask: string): Promise<string | undefined> => {
-  const rules = await readRules($)
+const askModel = async ($: EngineInterface, model: string, ask: string): Promise<string | undefined> => {
+  const cfg = configOnce($)
+  const rules = await readRules($, await cfg())
   const r = await $.model.complete({
-    model: MODEL,
+    model,
     timeoutMs: TIMEOUT_MS,
     maxTokens: 30,
     prompt: ask.replace('{RULES}', () => rules),
@@ -209,19 +263,19 @@ const askModel = async ($: EngineInterface, ask: string): Promise<string | undef
   const title = cleanTitle(r.text)
   if (title === '') return undefined
   if (isHarnessTitle(title)) {
-    await logFire($, 'harness-title', 'block')
+    await logFire($, cfg, 'harness-title', 'block')
     return undefined
   }
   return title
 }
 
 /** Ask Haiku off the turn; its answer (or `base` on failure) waits in $.state for the next prompt. */
-const startHaiku = ($: EngineInterface, sessionId: string, round: number, base: string, ask: string): void => {
+const startHaiku = ($: EngineInterface, model: string, sessionId: string, round: number, base: string, ask: string): void => {
   $.clock.after(0, () => {
     void (async () => {
       let title = base
       try {
-        title = (await askModel($, ask)) ?? base
+        title = (await askModel($, model, ask)) ?? base
       } catch {
         // a refused request: keep the title we have
       }
@@ -231,16 +285,46 @@ const startHaiku = ($: EngineInterface, sessionId: string, round: number, base: 
   })
 }
 
-export const register: Register = on => {
+export const register: Register = (on, options) => {
+  const opts = readOptions(options)
   on('classic.UserPromptSubmit', async ($, e, next) => {
     const res = await next(e)
     if (res.block !== undefined || res.sessionTitle !== undefined || e.agent_id !== undefined) return res
 
+    const cfg = configOnce($)
     const current = (e.session_title ?? '').trim()
     const held = await read($, pending)
     const mine: AutoTitlePending | null = held?.sessionId === e.session_id ? held : null
     const real = REAL_SOURCES.has(e.source) && !isSkipped(e.prompt)
     const own = ownWords(e.prompt)
+
+    // A comment on the title: save it to the rules file and act on it. It is not a prompt about
+    // the work, so it does not count toward the 5.
+    const fb = real && opts.learnFromComments ? titleFeedback(own) : undefined
+    if (fb !== undefined) {
+      const saved = await saveCorrection($, await cfg(), own, current)
+      await logFire($, cfg, 'feedback', 'allow', saved ? 'saved' : 'not saved')
+      const base: AutoTitlePending = mine ?? { sessionId: e.session_id, fallback: current, count: 0, recent: [] }
+      // A new round drops any Haiku answer asked before the comment.
+      const round = (base.round ?? 0) + 1
+      let state: AutoTitlePending = { ...base, title: undefined, asking: false, round }
+      let out = res
+      if (fb.kind === 'name') {
+        const title = fb.title.slice(0, MAX_TITLE).trim()
+        if (title !== current) out = { ...res, sessionTitle: title }
+        state = { ...state, fallback: title, hand: true }
+      } else if (fb.kind === 'keep') {
+        state = { ...state, fallback: current || base.fallback, hand: true }
+      } else {
+        const fallback = current || base.fallback
+        const recent = state.recent?.length ? state.recent : [own.slice(0, KEPT_CHARS)]
+        state = { ...state, fallback, hand: false, asking: true, askedAt: await $.clock.now() }
+        startHaiku($, opts.model, state.sessionId, round, fallback, contextAsk(recent, current || undefined))
+      }
+      const next2 = state
+      await update($, pending, () => next2)
+      return out
+    }
 
     // Later prompt: apply Haiku's title, and every 5 real prompts ask again.
     // A title we did not set was set by hand: keep it until the next mark.
@@ -252,7 +336,7 @@ export const register: Register = on => {
       } else if (mine.title !== undefined) {
         if (mine.title !== current) {
           out = { ...res, sessionTitle: mine.title }
-          if ((mine.count ?? 1) > 1) await logFire($, 'retitle', 'allow')
+          if ((mine.count ?? 1) > 1) await logFire($, cfg, 'retitle', 'allow')
         }
         state = { ...state, fallback: mine.title, title: undefined, hand: false }
       }
@@ -266,11 +350,11 @@ export const register: Register = on => {
         const alive = state.asking === true && now - (state.askedAt ?? 0) < STALE_MS
         // A title set by hand stays for good unless it is harness words.
         const locked = state.hand === true && !isHarnessTitle(state.fallback)
-        if (count % EVERY === 0 && locked) await logFire($, 'hand-title', 'allow')
+        if (count % EVERY === 0 && locked) await logFire($, cfg, 'hand-title', 'allow')
         if (count % EVERY === 0 && !alive && !locked) {
           state = { ...state, asking: true, askedAt: now }
           const ask = isHarnessTitle(state.fallback) ? contextAsk(recent) : retitleAsk(state.fallback, recent)
-          startHaiku($, mine.sessionId, state.round ?? 0, state.fallback, ask)
+          startHaiku($, opts.model, mine.sessionId, state.round ?? 0, state.fallback, ask)
         }
       }
       const saved = state
@@ -298,7 +382,7 @@ export const register: Register = on => {
     await update($, pending, () => ({
       sessionId, fallback, asking: true, count: 1, recent: [own.slice(0, KEPT_CHARS)],
     }))
-    startHaiku($, sessionId, 0, fallback, firstAsk(own))
+    startHaiku($, opts.model, sessionId, 0, fallback, firstAsk(own))
 
     return { ...res, sessionTitle: fallback }
   }).catch(($, e, next) => next(e))

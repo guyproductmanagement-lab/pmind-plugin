@@ -1,5 +1,5 @@
 // The texts the context mod adds, as the model reads them. Nothing reaches the prompt the person
-// sees. Owner name and rule homes come from brain.config.json (owner.name, checks.<id>.rule),
+// sees. Rule homes and settings come from brain.config.json (checks.<id>.rule, autonomy, fanOut),
 // never from this file.
 
 export const MOD = 'context'
@@ -14,31 +14,34 @@ export const CHECK = {
   correction: 'correction',
   midTask: 'mid-task',
   replyExamples: 'reply-examples',
-  brainPull: 'brain-pull',
-  commits: 'commits',
-  recurring: 'recurring',
   changedUnderMe: 'changed-under-me',
   gatePicker: 'gate-picker',
 } as const
 
 const ruleTail = (rule: string | undefined) => (rule ? ` Rules: ${rule}.` : '')
 
-/** On a multi-part prompt of the owner's. */
-export const fanOutGate = (owner: string | undefined, rule: string | undefined): string =>
-  `FAN-OUT GATE (${owner ? `${owner}'s` : "the owner's"} standing order): Before any other action, output ONE line stating the Fan-out verdict: N background agents, or solo because X. ` +
-  'Work that splits into independent pieces always fans out: one agent per item (file, competitor, ticket, source), up to 20 at once, never hand-sized batches. ' +
-  `This order overrides the Agent tool's "when in doubt, don't spawn".${ruleTail(rule)}`
+/** On a multi-part work ask of the owner's (not on plain questions). `limit` is config fanOut.limit,
+ *  one sentence on how many agents may run at once (a CPU cap, say); none set adds nothing. */
+export const fanOutGate = (rule: string | undefined, limit?: string): string =>
+  `FAN-OUT: fan work that splits into independent pieces out to parallel background agents, one per piece, without asking. ` +
+  (limit && limit.trim() !== '' ? `${limit.trim().replace(/\.?$/, '.')} ` : '') +
+  `Stay solo only for a sequential chain, shared state or trivial work. Give the verdict in one line: N agents, or solo because X.${ruleTail(rule)}`
 
 /** On a prompt that reads like a correction. `index` is config rulesIndex. */
 export const correctionCheck = (index: string | undefined): string =>
   'CORRECTION CHECK: if this message corrects you, repeats an earlier instruction, or overrides your output, launch the task first, then in the same turn put the fix where it runs: ' +
-  'a check a script can make goes into the mod that enforces it (pattern, test), steps go into the skill that runs them (its SKILL.md step or lessons.md). ' +
+  'a check a script can make goes into the mod that enforces it (pattern, test), steps go into the skill that runs them (its SKILL.md step, or its lessons.md, created at the first lesson). ' +
   `Write or harden a rule (its rules file plus its line in ${index ?? 'the rules index'}, or edit the existing one) only for judgment no mod or skill can carry, ` +
   "and add the current date to its Recurred: line if the rule already existed."
 
-/** On a prompt of the owner's while a background agent runs. */
+/** On a prompt of the owner's while a background agent runs. `newIdea` is config autonomy.newIdea,
+ *  PERSONAL.md § Autonomy setting, New idea mid-session: "build" treats a new idea as a go, anything
+ *  else (the default, "save and ask") saves it and asks. */
 export const MID_TASK_ASK =
-  'this ask came mid-task: if it is a new idea, append it verbatim to notes/YYYY-MM-DD.md and launch nothing for it; if it is a direct instruction, do it'
+  'this ask came mid-session: if it is a new idea, save it to the brain and ask before building it; if it is a direct instruction, do it'
+export const MID_TASK_BUILD =
+  'this ask came mid-session: if it is a new idea, treat it as a go and design or build it (AGENTS.md § Design before build); if it is a direct instruction, do it'
+export const midTaskAsk = (newIdea: unknown): string => (newIdea === 'build' ? MID_TASK_BUILD : MID_TASK_ASK)
 
 export const REPLY_EXAMPLES_FRAME = 'Write like these approved replies:'
 
@@ -47,11 +50,10 @@ export function replyExamplesContext(body: string): string | undefined {
   return t === '' ? undefined : `${REPLY_EXAMPLES_FRAME}\n\n${t}`
 }
 
-/** Solo-watch: main-thread calls with no agent launched. */
+/** Solo-watch: main-thread calls with no agent launched. A note, not an order. */
 export const soloNudge = (count: number, fannedOut: boolean): string =>
-  fannedOut
-    ? `SOLO-WATCH: ${count} tool calls in the main thread since the last agent launch. Split the remaining work into parallel background agents now, one per independent item, or state in one line why it is a strict dependency chain.`
-    : `SOLO-WATCH: ${count} tool calls in the main thread this turn with no agent launched. Split the remaining work into parallel background agents now, one per independent item, or state in one line why it is a strict dependency chain.`
+  `SOLO-WATCH: ${count} tool calls in the main thread ${fannedOut ? 'since the last agent launch' : 'this turn with no agent launched'}. ` +
+  'If the rest splits into independent pieces, parallel background agents may help; stay solo for a sequential chain, shared state, or trivial work where setup costs more.'
 
 export const soloToast = (count: number) => `solo-watch: ${count} solo tool calls this turn; nudged the model to fan out`
 

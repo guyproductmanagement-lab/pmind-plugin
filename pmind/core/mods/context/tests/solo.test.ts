@@ -8,7 +8,7 @@ import { BRAIN, engine } from './world'
 
 const LIVE = { brainRoot: '.', fanOut: { threshold: 8, block: false } }
 const TYPES = ['audit', 'fix', 'research']
-const GATE = { brainRoot: '.', agentTypes: TYPES, fanOut: { threshold: 3 } }
+const GATE = { brainRoot: '.', agentTypes: TYPES, fanOut: { threshold: 3, block: true } }
 
 const prompt = ($: Engine) => $.classic.UserPromptSubmit({ prompt: 'go' })
 const solo = async ($: Engine) => (await $.tool.call({ tool: 'Read', file_path: '/tmp/x' })).context ?? []
@@ -37,7 +37,7 @@ test('8 solo calls: the 8th result carries the nudge, toast shown', async ($, on
   expect(nudgedAt(contexts)).toEqual([8])
   expect(contexts[7]).toEqual([soloNudge(8, false)])
   expect(soloNudge(8, false)).toBe(
-    'SOLO-WATCH: 8 tool calls in the main thread this turn with no agent launched. Split the remaining work into parallel background agents now, one per independent item, or state in one line why it is a strict dependency chain.',
+    'SOLO-WATCH: 8 tool calls in the main thread this turn with no agent launched. If the rest splits into independent pieces, parallel background agents may help; stay solo for a sequential chain, shared state, or trivial work where setup costs more.',
   )
   expect(w.toasts).toEqual([soloToast(8)])
   expect(w.fires().map(f => [f.check, f.answer])).toEqual([['solo-watch', 'warn']])
@@ -108,7 +108,8 @@ test('a denied Agent launch does not reset the count', async ($, on) => {
 
 test('the nudge does not name the agent types; the deny does', () => {
   expect(soloNudge(8, false)).not.toContain('subagent_type')
-  expect(soloNudge(8, true).endsWith('why it is a strict dependency chain.')).toBe(true)
+  expect(soloNudge(8, true).endsWith('trivial work where setup costs more.')).toBe(true)
+  expect(soloNudge(8, true)).not.toContain('now')
   expect(soloBlock(6, TYPES)).toContain('audit, fix, research')
   expect(soloBlock(6, TYPES)).toContain('retry this call: the retry goes through')
 })
@@ -147,8 +148,8 @@ test('no brain.config.json: no count, every call passes', async ($, on) => {
 })
 
 test('settings: bad values take the defaults', () => {
-  expect(settings({})).toEqual({ threshold: 8, block: true, agentTypes: [] })
-  expect(settings({ fanOut: { threshold: -2, block: 'no' }, agentTypes: ['fix', 3, ' '] })).toEqual({ threshold: 8, block: true, agentTypes: ['fix'] })
+  expect(settings({})).toEqual({ threshold: 8, block: false, agentTypes: [] })
+  expect(settings({ fanOut: { threshold: -2, block: 'no' }, agentTypes: ['fix', 3, ' '] })).toEqual({ threshold: 8, block: false, agentTypes: ['fix'] })
   expect(settings({ fanOut: { threshold: 4.7 } }).threshold).toBe(4)
 })
 

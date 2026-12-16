@@ -19,15 +19,17 @@ Read by the `stress` skill, type changelog; the only place these checks live. Re
 13. Known to the reader: no note on what an existing feature is; the reader uses the product
 14. Said once: no word from the title repeated in the line, no name twice in one item
 15. Customer voice: the line reads right to a customer reading what is new in their own account; "you", never the company's name for their own things
+16. Title alone: cover the description; the title by itself names the area and the action
 
 ## Fact checks
 
 1. Live for every customer: no flag, allowlist, tier gate or partial rollout in the post, the ticket tool or code
 2. Every word backed: each claim traces to the launch post, the ticket tool or code
-3. Link: one URL that works for every customer, or no link
+3. Link: one URL that works for every customer, or no link; docs links point at the docs site customers reach today
 4. In scope: the item fits a section of the changelog scope (release-notes § Scope); with the default preset, no bug label and no fix wording in the source
 5. In the window: live date inside the changelog window, and not in the last sent post; every UI element a line names is new in the window
 6. Nothing missed: a change live for every customer in the window that the post leaves out
+7. Names the screen: each item names the screen where a customer sees it; a tests-only item, or one with no screen, fails
 
 ## Owner's rulings
 

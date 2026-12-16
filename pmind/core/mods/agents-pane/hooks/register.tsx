@@ -2,15 +2,10 @@ import { atom, read, update } from 'claude-code'
 import type { CatchHandler, EngineInterface, HookOf, Register, Timer } from 'claude-code'
 
 import type { AgentsPaneRow, AgentsPaneStatus } from '../types'
-import { chain } from './shared/combine'
 import { loadOrHint, section } from './shared/brain-config'
-import {
-  openItemsSessionStart, openItemsSessionStartCatch, openItemsTurnComplete, openItemsTurnCompleteCatch,
-  register as registerOpenItems,
-} from './open-items'
 
 const PANE = 'agents'
-const TITLE = 'Waiting on you · Agents'
+const TITLE = 'Agents'
 /** Body columns the pane asks for when docked; a dragged width still wins. */
 const PANE_COLS = 44
 const KEEP = 15
@@ -240,127 +235,34 @@ async function tick($: $): Promise<void> {
   }
 }
 
-/** One ranked line of the waiting list (config paths.waitingList), as the open-items mod stores it. */
-export type OpenItem = { rank: string; text: string; added?: string }
-
-// open-items.tsx reads the waiting list and writes this
-// value; this pane only reads it, so the two lists draw in one pane.
-const OPEN_ITEMS = { plugin: 'agents-pane', key: 'openItems' } as const
-const ITEM_ROWS = 8
-const ITEM_TOP = 3
-const DAY_MS = 86_400_000
-/** How often the pane checks open-items for a changed list while idle. */
-export const ITEMS_CHECK_MS = 120_000
-
-/** The open items, or none when open-items is not installed or not read yet. */
-async function openItems($: $): Promise<OpenItem[]> {
-  try {
-    const held = await ($.state.get as (ref: unknown) => Promise<{ value?: unknown }>)(OPEN_ITEMS)
-    // open-items stores a Shaped value: it can arrive wrapped with its tag.
-    const raw = held.value as unknown
-    const value =
-      raw !== null && typeof raw === 'object' && !Array.isArray(raw)
-        ? (raw as { value?: unknown }).value
-        : raw
-
-    return Array.isArray(value) ? (value as OpenItem[]) : []
-  } catch {
-    return []
-  }
-}
-
-// The items the pane last drew. open-items writes its own state, which does
-// not redraw this pane, so a timer compares and redraws on a change.
-let drawnItems = '[]'
-let itemsTicker: Timer | undefined
-
-/** Every ITEMS_CHECK_MS, redraws the pane only when the open items changed
- *  since it last drew. Restarts on each session start. */
-function startItemsCheck($: $): void {
-  itemsTicker?.cancel()
-  itemsTicker = $.clock.every(ITEMS_CHECK_MS, () => {
-    void (async () => {
-      if (JSON.stringify(await openItems($)) !== drawnItems) {
-        $.ui.invalidate('ui.render')
-      }
-    })().catch(() => undefined)
-  })
-}
-
-/** The [short ask, who] label an item line starts with, else its text. */
-export function label(text: string): string {
-  const m = /^\[([^\]]+)\]/.exec(text)
-
-  return m?.[1]?.trim() || text
-}
-
-/** Days since the date, as `today` or `Nd`; blank without one. */
-export function age(added: string | undefined, now: number): string {
-  if (added === undefined) return ''
-  const at = Date.parse(`${added}T00:00:00Z`)
-  if (Number.isNaN(at)) return ''
-  const days = Math.floor((now - at) / DAY_MS)
-
-  return days <= 0 ? 'today' : `${days}d`
-}
-
 async function openPane($: $): Promise<string> {
   const opened = await $.ui.open({ id: PANE, title: TITLE, columns: PANE_COLS })
 
   return opened.isPlaced
-    ? 'Waiting on you and Agents pane opened.'
-    : `Waiting on you and Agents pane waits to be placed: ${opened.reason}`
+    ? 'Agents pane opened.'
+    : `Agents pane waits to be placed: ${opened.reason}`
 }
 
-// Registered by the merged register, chained with the other module's hook on 'session.start'.
 export async function paneSessionStart($: EngineInterface, e: Parameters<HookOf<'session.start'>>[1], next: Parameters<HookOf<'session.start'>>[2]) {
   // `/agents` is a name Claude Code ships (a hidden, removed command), so it
   // cannot be registered; the command.run hook below answers it instead.
-  // A refused name must not skip the colors, timers and pane below.
+  // A refused name must not skip the colors and timer below.
   await $.command
     .register({
       name: 'agents-pane',
       description: 'Show the Agents pane: running and finished agents',
     })
     .catch(() => undefined)
-  // /open moved here from open-items with its pane; /waiting where /open is
-  // refused.
-  try {
-    await $.command.register({
-      name: 'open',
-      description: 'Show what is waiting on you, ranked, and your agents',
-    })
-  } catch {
-    await $.command
-      .register({
-        name: 'waiting',
-        description: 'Show what is waiting on you, ranked, and your agents',
-      })
-      .catch(() => undefined)
-  }
   await loadTypeColors($)
-  startItemsCheck($)
   const list = await read($, rows)
   if (list.some(row => row.status === 'running')) ensureTicker($)
 
-  const started = await next(e)
-  // Open once at session start when items wait, as the open-items pane did.
-  try {
-    if ((await openItems($)).length > 0 && !(await read($, autoOpened))) {
-      await update($, autoOpened, () => true)
-      void $.ui.open({ id: PANE, title: TITLE, columns: PANE_COLS }).catch(() => undefined)
-    }
-  } catch {
-    // Never hold the session up over the pane.
-  }
-
-  return started
+  return next(e)
 }
 export function paneSessionStartCatch($: EngineInterface, e: Parameters<CatchHandler<HookOf<'session.start'>>>[1], next: Parameters<CatchHandler<HookOf<'session.start'>>>[2]) {
   return next(e)
 }
 
-// Registered by the merged register, chained with the other module's hook on 'turn.complete'.
 export async function paneTurnComplete($: EngineInterface, e: Parameters<HookOf<'turn.complete'>>[1], next: Parameters<HookOf<'turn.complete'>>[2]) {
   const agentId = e.agentId
   if (agentId !== undefined) {
@@ -393,11 +295,6 @@ const registerAgentsPane: Register = on => {
   on('command.run', { command: 'agents-pane' }, async $ => ({
     text: await openPane($),
   })).catch(($, e, next) => next(e))
-  for (const command of ['open', 'waiting']) {
-    on('command.run', { command }, async $ => ({
-      text: await openPane($),
-    })).catch(($, e, next) => next(e))
-  }
 
   on('agent.spawn', async ($, e, next) => {
     const spawned = await next(e)
@@ -450,51 +347,12 @@ const registerAgentsPane: Register = on => {
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
     const list = ordered(await read($, rows))
-    const items = await openItems($)
-    drawnItems = JSON.stringify(items)
     const now = await $.clock.now()
     const cols = Math.max(20, e.props.bodyColumns)
-
-    // Top section: what waits on the owner, from the open-items mod.
-    const shownItems = items.slice(0, ITEM_ROWS)
-    const ages = shownItems.map(item => age(item.added, now))
-    const ageWidth = Math.max(0, ...ages.map(a => a.length))
-    const waiting = (
-      <Box key="waiting" flexDirection="column">
-        <Text bold>Waiting on you</Text>
-        {items.length === 0 ? (
-          <Text dimColor>Nothing waiting on you</Text>
-        ) : null}
-        {shownItems.map((item, i) => {
-          const isTop = i < ITEM_TOP
-          const room = ageWidth > 0 ? cols - ageWidth - 1 : cols
-          const when = ages[i] ?? ''
-
-          return (
-            <Box key={`item-${i}`} flexDirection="row">
-              <Text bold={isTop} dimColor={!isTop}>
-                {cut(`${item.rank}. ${label(item.text)}`, room).padEnd(
-                  Math.max(0, room),
-                )}
-              </Text>
-              {ageWidth > 0 ? (
-                <Text dimColor>{` ${when.padStart(ageWidth)}`}</Text>
-              ) : null}
-            </Box>
-          )
-        })}
-        {items.length > ITEM_ROWS ? (
-          <Text dimColor>{`+${items.length - ITEM_ROWS} more`}</Text>
-        ) : null}
-        <Text> </Text>
-        <Text bold>Agents</Text>
-      </Box>
-    )
 
     if (list.length === 0) {
       return (
         <Box flexDirection="column">
-          {waiting}
           <Text dimColor>No agents launched yet.</Text>
         </Box>
       )
@@ -518,7 +376,6 @@ const registerAgentsPane: Register = on => {
 
     return (
       <Box flexDirection="column">
-        {waiting}
         <Text dimColor>{summary}</Text>
         {list.map(row => {
           const look = LOOK[row.status]
@@ -634,24 +491,8 @@ const registerAgentsPane: Register = on => {
   }).catch(($, e, next) => next(e))
 }
 
-// One plugin, two parts: agents-pane above and
-// open-items (reads the waiting list at config paths.waitingList into the Waiting on you list, open-items.tsx). Both hook
-// session.start and turn.complete, so those are registered once here and chain() runs both,
-// agents-pane first (outermost). agents-pane calls next
-// before it opens the pane at start, so open-items has read the list by then.
 export const register: Register = (on, options) => {
   registerAgentsPane(on, options)
-  registerOpenItems(on, options)
-  on('session.start', ($, e, next) =>
-    chain(e, next, [
-      { run: (x, n) => paneSessionStart($, x, n), onError: (x, n) => paneSessionStartCatch($, x, n) },
-      { run: (x, n) => openItemsSessionStart($, x, n), onError: (x, n) => openItemsSessionStartCatch($, x, n) },
-    ]),
-  ).catch(($, e, next) => paneSessionStartCatch($, e, next))
-  on('turn.complete', ($, e, next) =>
-    chain(e, next, [
-      { run: (x, n) => paneTurnComplete($, x, n), onError: (x, n) => paneTurnCompleteCatch($, x, n) },
-      { run: (x, n) => openItemsTurnComplete($, x, n), onError: (x, n) => openItemsTurnCompleteCatch($, x, n) },
-    ]),
-  ).catch(($, e, next) => paneTurnCompleteCatch($, e, next))
+  on('session.start', ($, e, next) => paneSessionStart($, e, next)).catch(($, e, next) => paneSessionStartCatch($, e, next))
+  on('turn.complete', ($, e, next) => paneTurnComplete($, e, next)).catch(($, e, next) => paneTurnCompleteCatch($, e, next))
 }

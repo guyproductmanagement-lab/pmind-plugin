@@ -28,7 +28,7 @@ The brain config: PM_BRAIN_CONFIG, else the pointer's "brainConfig", else brain.
 brain (PM_BRAIN_ROOT, else the folder above core/scripts/). A missing one is built with make_config.py
 from that brain's company/COMPANY.md; when it cannot be, the error names the exact command.
 
-Env: PM_BRAIN_HOME (else HOME, else the user's home) for ~/.claude; PM_BRAIN_CONFIG (a
+Env: PM_BRAIN_HOME for <home>/.claude, else CLAUDE_CONFIG_DIR, else ~/.claude (claude_config.py); PM_BRAIN_CONFIG (a
 brain.config.json, or the folder holding one) over the pointer's "brainConfig"; PM_BRAIN_GATES for
 another gates list; PM_BRAIN_MARKETPLACE over the marketplace name. Python 3.9+, standard library only.
 """
@@ -56,13 +56,11 @@ class GateError(Exception):
 
 # ---------- where things are ----------
 
-def home_dir() -> pathlib.Path:
-    h = os.environ.get("PM_BRAIN_HOME") or os.environ.get("HOME")
-    return pathlib.Path(h).expanduser() if h else pathlib.Path.home()
-
-
 def pointer_path(home: pathlib.Path | None = None) -> pathlib.Path:
-    return (home or home_dir()) / ".claude" / POINTER
+    """<home>/.claude/pm-brain.json for home or PM_BRAIN_HOME, else CLAUDE_CONFIG_DIR, else ~/.claude."""
+    sys.path.insert(0, str(ROOT / "core" / "scripts"))
+    import claude_config
+    return claude_config.claude_dir(home or os.environ.get("PM_BRAIN_HOME") or None) / POINTER
 
 
 def gates_path() -> pathlib.Path:
@@ -153,7 +151,8 @@ def ensure_config(cfg_path: pathlib.Path) -> str | None:
     buf = io.StringIO()
     try:
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
-            code = make_config.main(["--brain", str(brain), "--home", str(home_dir())])
+            home = os.environ.get("PM_BRAIN_HOME")
+            code = make_config.main(["--brain", str(brain)] + (["--home", home] if home else []))
     except Exception as err:  # noqa: BLE001
         raise GateError(f"brain.config.json is missing and make_config.py failed ({err}); run: {cmd}")
     if code != 0 or not cfg_path.is_file():
@@ -182,15 +181,6 @@ def marketplace(config: dict | None) -> str:
 # ---------- dotted keys ----------
 
 MISSING = object()
-
-
-def get_key(data: dict, dotted: str):
-    cur = data
-    for part in dotted.split("."):
-        if not isinstance(cur, dict) or part not in cur:
-            return MISSING
-        cur = cur[part]
-    return cur
 
 
 def pop_key(data: dict, dotted: str):

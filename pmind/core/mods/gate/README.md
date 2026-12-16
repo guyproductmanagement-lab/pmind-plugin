@@ -8,3 +8,9 @@
 - `hooks/decide.ts` is the one permission decider and logs each dialog that reaches the owner to `~/.claude/permission-watch/log.jsonl` (`hooks/permission-log.ts`)
 - Every value comes from `brain.config.json` through `hooks/data.ts`; the gate's own keys sit under `gate` (see `GateKeys` there)
 - Tests: `claude plugin test core/mods/gate` on the acme fixture in `tests/`; which checks a real config turns on: `node core/mods/gate/tests/status.mjs <brain.config.json>`
+
+## Setup
+
+```bash
+claude plugin install gate@pmind
+```

@@ -24,7 +24,7 @@ export function stripQuotes(text: string): string {
     .replace(/(^|[\s(])'[^'\n]+'(?=[\s.,;:!?)]|$)/gm, '$1 ')
 }
 
-// The "Parked on permission" block this mod asks for, and the places the word "parked" is a
+// The "Parked on permission" block a permission-block rule asks for, and the places the word "parked" is a
 // status or a block of parked steps, blank the word so a "parked" word row does not fire on them
 // Other words on the line stay.
 const PARK_WORD = /(?<![\w/.`\[#-])park(?:ed|ing)(?![\w/`\]-]|\.\w)/gi
@@ -54,7 +54,7 @@ export const stripParkedTitle = (text: string): string => {
 }
 
 /** Only these place-reply ids may block (./tiers.ts holds the full list and its test). */
-export const BLOCK_ROWS: ReadonlySet<string> = new Set(['em-dash', 'vocab-ruled-out', 'bare-ticket-id', 'draft-receipt'])
+export const BLOCK_ROWS: ReadonlySet<string> = new Set(['em-dash', 'never-words', 'vocab-ruled-out', 'bare-ticket-id', 'draft-receipt'])
 
 /** The reply-tier pattern rows on one reply, first hit per row. A row's block answer stands only
  *  for an id in BLOCK_ROWS; any other id warns. */

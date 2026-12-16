@@ -24,6 +24,7 @@ Sources: [resolve dates against the source's own date](https://docs.typesafe.ai/
 | "end of quarter" | The Ends date in COMPANY.md § Quarter dates |
 | "end of week", "soon", "next sprint", "ASAP" | `no date stated`, phrase kept |
 
+- Every month up to the Ends date in COMPANY.md § Quarter dates is "this quarter", never "next quarter" or the next quarter's name
 - Source date unknown: keep the phrase and write `no date stated`
 - A phrase not in the table: `no date stated`, phrase kept
 

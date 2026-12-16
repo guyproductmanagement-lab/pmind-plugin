@@ -7,8 +7,7 @@
 //   prd-content    an empty section, ticket ids or staffing in OPEN QUESTIONS, a share in
 //                  SUCCESS METRIC, a persona USER STORY, or one whose last step misses config
 //                  gate.prd.storyEnd (a regex; unset, that check is off)
-//   prd-milestone  milestone names and size, platform lists, and a research milestone that
-//                  matches config gate.prd.researchNot (a regex; unset, off)
+//   prd-milestone  milestone names and size, platform lists
 //   prd-wording    per-ticket wording rows (gate.prd.wording)
 //   prd-verify     a full PRD save with no source-check, review or stress agent this session asks
 //   meeting-summary  a summary saved to the ticket tool with over 3 points or grouped by team
@@ -16,12 +15,12 @@
 // files. Only a check that cannot run denies, in prdPreToolUseCatch.
 import type { CatchHandler, EngineInterface, HookOf } from 'claude-code'
 import { strings } from '../shared/brain-config'
+import { escapeRx as esc } from '../shared/checks'
 import { config, data, gateKeys, owner, owners, quoteNote, ruleNote } from '../data'
 import { ticketRx } from './tools'
 
 export const TAG = 'prd-check'
 const msg = (id: string, text: string) => `${TAG} [${id}]: ${text}`
-const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 // ---------------------------------------------------------------------------------------------
 // The template and its extras.
@@ -385,7 +384,6 @@ const words = (s: string): number => s.split(/\s+/).filter(w => /[\p{L}\p{N}]/u.
 export function milestoneWarns(call: Record<string, unknown>): string[] {
   const out: string[] = []
   const d = str(call.description)
-  const name = str(call.name)
   const n = d.split('\n').filter(l => l.trim() !== '').length
   if (words(d) > MILESTONE_WORDS || n > MILESTONE_LINES)
     out.push(msg('prd-milestone', `milestone text runs ${words(d)} words on ${n} lines. A few lines each, only what is sure true and relevant; no setup, use-case or how lists${ruleNote('prd-milestone')}.${quoteNote('prd-milestone')}`))
@@ -396,12 +394,6 @@ export function milestoneWarns(call: Record<string, unknown>): string[] {
     if (plats.size >= 3)
       out.push(msg('prd-milestone', `milestone lists ${plats.size} platforms (${[...plats].join(', ')}). Ask one or two questions about the use case as a whole, not a separate one for each${ruleNote('prd-milestone')}.`))
   }
-  const notSrc = gateKeys().prd?.researchNot
-  let not: RegExp | undefined
-  try { not = typeof notSrc === 'string' && notSrc.trim() ? new RegExp(notSrc, 'i') : undefined } catch { not = undefined }
-  const hit = not && /research/i.test(`${name} ${d}`) ? not.exec(d) : null
-  if (hit)
-    out.push(msg('prd-milestone', `a research milestone names "${hit[0]}". A research milestone asks about the use case, not that work${ruleNote('prd-milestone')}.`))
   return out
 }
 
@@ -449,9 +441,6 @@ export function milestoneSummaryWarns(call: Record<string, unknown>): string[] {
 // Per module load: a source-check agent launched since the last full PRD save. The unlock resets
 // after each full PRD save that runs, so each PRD needs its own check.
 let verified = false
-export const resetVerified = () => {
-  verified = false
-}
 
 export async function prdToolCall($: EngineInterface, e: Parameters<HookOf<'tool.call'>>[1], next: Parameters<HookOf<'tool.call'>>[2]) {
   const call = e as unknown as Record<string, unknown>

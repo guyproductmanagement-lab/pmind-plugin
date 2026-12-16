@@ -29,6 +29,14 @@
       "Owner's rulings",
       "Proposed",
       "Not checks"
+    ],
+    "checks/analysis.md": [
+      "Reader checks",
+      "Fact checks",
+      "Verdict",
+      "Owner's rulings",
+      "Proposed",
+      "Not checks"
     ]
   }
 }

@@ -9,11 +9,11 @@
 //   cleanup-remove       a Write or Edit of a cleanup plan file that marks a row REMOVE with no
 //                        word on what replaces it
 import { owner, owners, ruleNote } from '../data'
+import { escapeRx as esc } from '../shared/checks'
 import { ticketName } from './tools'
 
 export const TAG = 'ticket-text'
 const msg = (id: string, text: string) => `${TAG} [${id}]: ${text}`
-const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 // Prose fields per ticket save, by tool suffix.
 export const PROSE_FIELDS: Record<string, readonly string[]> = {

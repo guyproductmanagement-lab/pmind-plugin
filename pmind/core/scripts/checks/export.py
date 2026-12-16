@@ -132,7 +132,7 @@ def homes(rows) -> dict[str, list[str]]:
         if not r:
             continue
         path, section = split_rule(r)
-        item = f"{row['id']} § {section.split(',')[0].strip()}" if section else row["id"]
+        item = f"{row['id']} § {section}" if section else row["id"]
         out.setdefault(path, [])
         if item not in out[path]:
             out[path].append(item)

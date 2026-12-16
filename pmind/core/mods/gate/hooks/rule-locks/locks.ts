@@ -1,10 +1,12 @@
 import { expand, parse, resolve, under, unwrap, type Simple } from '../shared/shell'
 import { toBash } from './powershell'
 import {
-  brainName, brainRoots, config, gateKeys, generated, generatedFiles, historyRoots, historyText, owner, owners, personalDataPath, personalDataRoots,
-  sharedRoots, sharedText, stagingRoots as dataStagingRoots, stagingText, strategyFiles, workspaceName, workspaceRoots,
+  brainName, brainRoots, config, gateKeys, historyRoots, historyText, owner, owners, personalDataPath, personalDataRoots,
+  sharedRoots, sharedText, stagingRoots as dataStagingRoots, stagingText, strategyFiles,
 } from '../data'
 import { strings } from '../shared/brain-config'
+import { escapeRx as esc } from '../shared/checks'
+import { publishKind } from '../shared/artifacts'
 
 // The lock table. The rows come from config `locks` (COMPANY § Locks, built by
 // make_config.py): which tool calls each covers (`tool`, a name pattern; `bash`, a pattern on a
@@ -19,7 +21,6 @@ export type Call = Record<string, unknown> & { tool: string }
 export type Ctx = {
   home: string
   cwd: string | null
-  awsProfile: string | undefined
   // The read-only code repos on this machine (config repos.readOnly).
   engRoots: string[]
   // Code checkouts open for writes where publishing stays locked (config repos.pushLocked): git
@@ -29,16 +30,8 @@ export type Ctx = {
   exists: (path: string) => Promise<boolean>
   // engRoots are files, not folders (the strategy file reader).
   fileRoots?: boolean
-  // Windows: OS=Windows_NT, or a drive-letter home.
-  windows?: boolean
-  // The machine's process list (`ps -A -o command`); '' when it cannot be read.
-  procs?: () => Promise<string>
   // The staging runner's root, from the env var config gate.staging.env names.
   stagingRoot?: string
-  // Commands this machine denies (config machines.<os>.deniedCommands), and the owner's
-  // words and what to do instead, for the deny.
-  deniedCommands?: string[]
-  machineNote?: string
 }
 
 export type Lock = {
@@ -62,7 +55,8 @@ const FABLE_IN_SCRIPT = /model\s*:\s*['"`][^'"`]*fable/i
 
 /** The checks behind the config rows marked `code`, by row id. */
 export const WHEN: Record<string, When> = {
-  'artifact-publish': c => c.action === undefined || c.action === 'publish',
+  // A first publish or a sharing change; a republish to a page that exists passes (../shared/artifacts.ts).
+  'artifact-publish': c => publishKind(c),
   'artifact-comment-reply': c => c.action === 'reply',
   'artifact-delete': c => c.action === 'delete',
   // Catch-all after the specific rows: a tool another row already names gets only that row's reason.
@@ -89,7 +83,6 @@ export const WHEN: Record<string, When> = {
   'eng-edit': (c, x) => under(resolve(pathOf(c), x.cwd, x.home), x.engRoots) && `${c.tool} on ${pathOf(c)}`,
   'eng-bash': (c, x) => engBash(cmdOf(c), x),
   'eng-gh': (c, x) => ghEngWrite(cmdOf(c), x),
-  'prod-aws': (c, x) => awsProdWrite(cmdOf(c), x),
   'prod-cluster': c => clusterWrite(cmdOf(c)),
   'prod-sql-write': c => psqlWrite(cmdOf(c)),
   // No comments on pull requests through the API (gh api writes to comment paths, graphql comment mutations).
@@ -112,35 +105,18 @@ export const WHEN: Record<string, When> = {
   },
   // Never delete personal data (config private.personalData, private.personalDataWords).
   'personal-data-delete': (c, x) => personalDelete(cmdOf(c), x),
-  'cpu-priority-only': (c, x) => cpuPriority(c, x),
   'gist-create': c => gistCreate(cmdOf(c)),
   // Stage only the relevant files in the history trees.
   'stage-all': (c, x) => stageAll(cmdOf(c), x),
-  // The hub page comes from its script (config generatedFiles hub-index).
-  'hub-index-edit': (c, x) => under(resolve(pathOf(c), x.cwd, x.home), hubFiles(x.home)) && `${c.tool} on ${pathOf(c)}${hubFix()}`,
-  'hub-index-bash': (c, x) => hubBash(cmdOf(c), x),
-  'hub-button-script': c => hubButton(cmdOf(c)),
-  'hub-workflow-new': async (c, x) => {
-    const p = resolve(String(c.file_path ?? ''), x.cwd, x.home)
-    if (!under(p, workflowDirs(x.home)) || (p && (await x.exists(p)))) return undefined
-    return `a new workflow file ${String(c.file_path)}`
-  },
-  'hub-workflow-bash': (c, x) => workflowBash(cmdOf(c), x),
   'gh-workflow-scope': c => workflowScope(cmdOf(c)),
   // A Write or Edit of the mods marketplace file that drops a plugin "name" asks.
   'marketplace-drop': (c, x) => marketplaceDrop(c, x),
-  // No sound or bell added to a mod's code.
-  'mod-sound': (c, x) => modSound(c, x),
   'npm-proxy': c => npmProxy(cmdOf(c)),
-  'psql-timeout': (c, x) => psqlTimeout(cmdOf(c), x),
-  'pull-batch-git': (c, x) => pullBatchGit(cmdOf(c), x),
   // No code handoff: writes under the staging folders, git format-patch or git am ask. The
   // staging runner's own commands are exempt (config gate.staging.exempt).
   'staging-write': (c, x) =>
     under(resolve(pathOf(c), x.cwd, x.home), stagingRoots(x)) && `${c.tool} on ${pathOf(c)}; no code handoff, ${owner()} must ask for PR code`,
   'staging-bash': (c, x) => stagingBash(cmdOf(c), x),
-  // A channel the owner opens themselves (config gate.closedChannels).
-  'review-channel': c => reviewChannel(c),
 }
 
 const rx = (src: unknown, flags: unknown): RegExp | undefined => {
@@ -415,9 +391,6 @@ function globRe(seg: string): RegExp {
   } catch {
     return /^/ // unreadable: it may match anything
   }
-}
-function esc(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
 function land(p: string, sc: Scope, x: Ctx): Land {
@@ -1083,36 +1056,6 @@ export function ghApiComment(command: string): string | undefined {
   return undefined
 }
 
-// aws under a prod profile: only reads. `aws sso login` and
-// `aws sts` and other read-only calls pass.
-const AWS_VALUE_FLAGS = new Set(['--profile', '--region', '--output', '--query', '--endpoint-url', '--color', '--cli-read-timeout', '--cli-connect-timeout', '--ca-bundle'])
-const AWS_READ_OP = /^(describe|list|get|generate|head|lookup|search|scan|query|batch-get|select|validate|simulate|estimate|test|wait|help|filter|tail|download|preview|ls|presign)/
-
-export function awsProdWrite(command: string, x: Ctx): string | undefined {
-  for (const s of parse(command)) {
-    const w = unwrap(s.words)
-    if (w[0] !== 'aws') continue
-    const pi = w.indexOf('--profile')
-    const profile = (pi >= 0 ? w[pi + 1] : (w.find(a => a.startsWith('--profile='))?.slice(10))) ?? s.assigns.AWS_PROFILE ?? x.awsProfile ?? ''
-    if (!prodWords().test(profile)) continue
-    const pos: string[] = []
-    for (let i = 1; i < w.length; i++) {
-      const a = w[i] ?? ''
-      if (AWS_VALUE_FLAGS.has(a)) i++
-      else if (!a.startsWith('-')) pos.push(a)
-    }
-    const [service = '', op = ''] = pos
-    if (/^(sso|sts|configure|help)$/.test(service)) continue
-    if (service === 's3') {
-      if (/^(ls|presign)$/.test(op)) continue
-      if (/^(cp|sync)$/.test(op) && !(pos.at(-1) ?? '').startsWith('s3://')) continue
-      return `aws s3 ${op} under profile ${profile}`
-    }
-    if (!AWS_READ_OP.test(op)) return `aws ${service} ${op} under profile ${profile}`
-  }
-  return undefined
-}
-
 // kubectl / helm / terraform / pulumi writes that name prod or the infra repo.
 const CLUSTER_READ: Record<string, RegExp> = {
   kubectl: /^(get|describe|logs|top|explain|api-resources|api-versions|version|config|auth|diff|events|cluster-info)$/,
@@ -1142,13 +1085,12 @@ export function clusterWrite(command: string): string | undefined {
   return undefined
 }
 
-// .claude/agents/prod-pull § Where it runs: two tests. runsDataTool denies only when a data tool is the
-// command being run, not when the word sits in quoted text, a heredoc or a grep pattern; then
-// guard-hook.sh's word match runs on every call runsDataTool let through.
+// A machine's denied commands (hard-blocks.ts machineHit) take two tests: runsDataTool, the data tool is a
+// command the line runs, not a word in quoted text, a heredoc or a grep pattern; then dataWord.
 const DATA_SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh', 'pwsh', 'powershell', 'cmd'])
 const headOf = (word: string): string => word.replace(/^.*[\\/]/, '').toLowerCase().replace(/\.(exe|cmd|bat)$/, '')
-// guard-hook.sh's grep -E, line by line: a command word after the start of a line, whitespace,
-// a separator, a subshell, a path slash or a quote.
+// Line by line: a command word after the start of a line, whitespace, a separator, a subshell,
+// a path slash or a quote.
 export const dataWord = (tools: string[]): RegExp =>
   new RegExp(`(^|[\\s;&|({\`/"'])(${tools.map(esc).join('|')})(\\.exe)?([\\s;&|)}"']|$)`, 'm')
 
@@ -1183,15 +1125,6 @@ export function runsDataTool(command: string, tools: readonly string[], depth = 
     }
   }
   return false
-}
-
-/** On a machine that denies data tools, a Bash command that runs one. A PowerShell call (checked
- *  here as Bash) and a call with no command string pass. */
-export function machineDataTool(c: Call, x: Ctx): string | undefined {
-  const tools = (x.deniedCommands ?? []).map(t => t.toLowerCase())
-  if (!tools.length || typeof c.command !== 'string') return undefined
-  const command = c.shell === 'PowerShell' ? String(c.psCommand ?? c.command) : c.command
-  return runsDataTool(c.command, tools) && dataWord(tools).test(command) ? `${c.shell === 'PowerShell' ? 'PowerShell' : 'Bash'} on this machine${x.machineNote ? `. ${x.machineNote}` : ''}` : undefined
 }
 
 const WRITE_SQL =/\b(insert\s+into|update\s+[\w."]+\s+set|delete\s+from|drop\s+(table|schema|database|index|view|materialized|function|role|user|extension)|alter\s+(table|schema|database|role|user|system|index|view)|truncate\b|create\s+(table|schema|database|index|view|materialized|function|role|user|extension)|grant\s|revoke\s|copy\s+[\w."]+\s+from|vacuum\b|reindex\b)/i
@@ -1711,7 +1644,6 @@ export function desktopWrite(c: Call, x: Ctx): string | undefined {
 // Readers for the one-row locks below.
 
 const cmdBase = (w: string | undefined) => base((w ?? '').replace(/\\/g, '/')).toLowerCase().replace(/\.(exe|cmd|bat)$/, '')
-const PY = /^(python|python3(\.\d+)?|py)$/
 // A Git Bash drive path (/d/Private) as Windows writes it (D:/Private).
 const winPath = (p: string) => p.replace(/\\/g, '/').replace(/^\/([a-zA-Z])(?=\/|$)/, (_, d: string) => `${d.toUpperCase()}:`)
 
@@ -1823,17 +1755,6 @@ export function personalDelete(command: string, x: Ctx): string | undefined {
   })
 }
 
-// rules/general/machine § CPU cap: priority alone does not cap total CPU ------------------------------------------------------
-
-const PRIORITY = /PriorityClass|BelowNormal|\/{1,2}belownormal|\bstart\s+\/{1,2}low\b|\brenice\b|\bnice\s+-n\b/i
-
-export function cpuPriority(c: Call, x: Ctx): string | undefined {
-  const text = `${String(c.psCommand ?? '')}\n${String(c.command ?? '')}`
-  if (!(c.shell === 'PowerShell' || x.windows) || !PRIORITY.test(text)) return undefined
-  const cap = gateKeys().cpuCap
-  return `priority does not cap total CPU${typeof cap === 'string' && cap ? `; ${cap}` : ''}`
-}
-
 // rules/general/publishing § Sharing HTML ----------------------------------------------------------
 
 const POSTS = /^(-d|--data|--data-raw|--data-binary|--data-urlencode|-F|--form|--json|--post-data|--post-file|POST)(=.*)?$/
@@ -1874,44 +1795,6 @@ export function stageAll(command: string, x: Ctx): string | undefined {
     const inRepo = g.dir === null ? historyText().test(command) : under(g.dir, roots)
     return inRepo ? `${what} in ${g.dir ?? 'a history tree'} stages every changed file; name the files this step changed` : undefined
   })
-}
-
-// the workspace repo README § Rules for this repo › Hub -------------------------------------------------------------------
-
-// The hub page is a generated file (hooks/data.ts GENERATED_FILES, hub-index).
-function hubFiles(home: string): string[] {
-  return generatedFiles(home, 'hub-index')
-}
-function workflowDirs(home: string): string[] {
-  return workspaceRoots(home).map(r => `${r}/.github/workflows`)
-}
-
-// The hub page's file as text a command may hold, either path separator (config generatedFiles hub-index).
-function hubText(): RegExp {
-  const file = generated('hub-index')?.file ?? ''
-  return file ? new RegExp(file.split(/[/\\]+/).map(esc).join(String.raw`[/\\]+`), 'i') : /(?!)/
-}
-
-// A Bash write onto the hub page. Its builder script writing it passes: the
-// reader sees a script run, not a write onto the file.
-export function hubBash(command: string, x: Ctx): string | undefined {
-  const r = engBash(command, { ...x, engRoots: hubFiles(x.home), pushRoots: [], fileRoots: true }, hubText())
-  return r && `${r.replace(/read-only repo/g, `${workspaceName()}/${generated('hub-index')?.file ?? ''}`)}${hubFix()}`
-}
-
-export function hubButton(command: string): string | undefined {
-  return eachCommand(command, w => {
-    const script = (gateKeys().hub?.addButton ?? '').toLowerCase()
-    if (!script) return undefined
-    const i = w.findIndex(a => cmdBase(a) === script)
-    if (i < 0 || (i > 0 && !PY.test(cmdBase(w[0])))) return undefined
-    return `${script}; add the hub link in the new page's own builder`
-  })
-}
-
-export function workflowBash(command: string, x: Ctx): string | undefined {
-  const r = engBash(command, { ...x, engRoots: workflowDirs(x.home), pushRoots: [] }, /\.github[/\\]+workflows/i)
-  return r && r.replace(/read-only repo/g, `${workspaceName()}/.github/workflows`)
 }
 
 export function workflowScope(command: string): string | undefined {
@@ -1961,24 +1844,6 @@ export async function marketplaceDrop(c: Call, x: Ctx): Promise<string | undefin
   return dropped.length ? `${c.tool} drops ${dropped.join(', ')} from ${marketplaceFile()}; a mod stays until ${owner()} names it` : undefined
 }
 
-// knowledge/org/machine-setup § No task-done sounds ----------------------------------------------------------------------
-
-const SOUND_RE =
-  /\bafplay\b|\bpaplay\b|\baplay\b|\\a(?![A-Za-z0-9_])|\\x07|\\u0007|\\007|\u0007|\btput\s+bel\b|\bPlaySound\b|\[console\]::beep|SystemSounds|\bosascript\b[^\n]*\bbeep\b/gi
-
-// rule-locks' own files name these to catch them, and a .md plays nothing.
-export async function modSound(c: Call, x: Ctx): Promise<string | undefined> {
-  const raw = String(c.file_path ?? '')
-  const p = resolve(raw, x.cwd, x.home) ?? expand(raw, x.home)
-  if (!/(^|\/)mods\//i.test(p) || /(^|\/)mods\/(gate|rule-locks)\//i.test(p) || /\.md$/i.test(p)) return undefined
-  const { before, after } = await beforeAfter(c, p, x)
-  const was: string[] = before.match(SOUND_RE) ?? []
-  const now: string[] = after.match(SOUND_RE) ?? []
-  if (now.length <= was.length) return undefined
-  const added = now.find(h => !was.includes(h)) ?? now[0] ?? ''
-  return `${c.tool} on ${raw} adds ${JSON.stringify(added)}`
-}
-
 // rules/general/machine § Package installs --------------------------------------
 
 export function npmProxy(command: string): string | undefined {
@@ -1994,73 +1859,6 @@ export function npmProxy(command: string): string | undefined {
     }
     return undefined
   })
-}
-
-// .claude/agents/prod-pull.md --------------------------------------
-
-// A timeout set to anything but 0 (0 means none).
-const TIMEOUT_SET = /statement_timeout\s*(?:=|\s+to\s+)\s*['"]?(?!0(?:ms|s)?(?![\w.]))[\w.]/i
-const TIMEOUT_OPT = /PGOPTIONS=[^\n]*statement_timeout=(?!0(?:ms|s)?(?![\w.]))[\w.]/i
-
-export async function psqlTimeout(command: string, x: Ctx): Promise<string | undefined> {
-  const files: string[] = []
-  let inline: string | undefined
-  eachIn(command, x, (w, dir, s) => {
-    if (cmdBase(w[0]) !== 'psql') return undefined
-    if (TIMEOUT_SET.test([...w, ...Object.values(s.assigns)].join(' '))) inline ??= 'psql sets statement_timeout'
-    if (command.includes('<<') && TIMEOUT_SET.test(command.slice(command.indexOf('<<')))) inline ??= 'a here-doc fed to psql sets statement_timeout'
-    if (TIMEOUT_OPT.test(command)) inline ??= 'PGOPTIONS sets statement_timeout'
-    for (let i = 1; i < w.length; i++) {
-      const a = w[i] ?? ''
-      const f = a === '-f' || a === '--file' ? w[++i] : a.startsWith('--file=') ? a.slice(7) : /^-f./.test(a) ? a.slice(2) : undefined
-      if (f && f !== '-') files.push(resolve(f, dir, x.home) ?? f)
-    }
-    for (const r of s.redirects) if (/\.sql$/i.test(r)) files.push(resolve(r, dir, x.home) ?? r)
-    return undefined
-  })
-  if (inline) return inline
-  for (const f of files) {
-    let text = ''
-    try {
-      text = await x.read(f)
-    } catch {
-      continue
-    }
-    if (TIMEOUT_SET.test(text)) return `${f} sets statement_timeout; strip that line before the run`
-  }
-  return undefined
-}
-
-// A shell running batch-pull.sh or run-queue.sh; an editor or pager on them is not a run.
-const VIEWERS = /^(vi|vim|nvim|nano|emacs|less|more|cat|head|tail|grep|rg|code|open|bat)$/
-function batchRunning(ps: string): string | undefined {
-  for (const line of ps.split('\n')) {
-    const names = strings(gateKeys().pullBatch)
-    if (!names.length) return undefined
-    const m = new RegExp(`\\b(${names.map(esc).join('|')})(?![\\w.-])`).exec(line)
-    if (m && !VIEWERS.test(cmdBase(line.trim().split(/\s+/)[0]))) return m[1]
-  }
-  return undefined
-}
-
-export async function pullBatchGit(command: string, x: Ctx): Promise<string | undefined> {
-  const roots = brainRoots(x.home)
-  const what = eachIn(command, x, (w, dir) => {
-    if (cmdBase(w[0]) !== 'git') return undefined
-    const g = gitAt(w.slice(1), dir, x.home)
-    if (!/^(add|commit|pull)$/.test(g.sub)) return undefined
-    const inBrain = g.dir === null ? namesOf(roots).test(command) : under(g.dir, roots)
-    return inBrain ? `git ${g.sub}` : undefined
-  })
-  if (!what || !x.procs) return undefined
-  let ps = ''
-  try {
-    ps = await x.procs()
-  } catch {
-    return undefined // no process list says nothing about a batch
-  }
-  const job = batchRunning(ps)
-  return job && `${what} in the brain while ${job} is running; commit after its completion notice`
 }
 
 // No code handoff: the code staging folders (config repos.codeStaging) -----------------------------------
@@ -2091,19 +1889,6 @@ export function stagingBash(command: string, x: Ctx): string | undefined {
   return r && `${r.replace(/read-only repo/g, 'a code staging folder')}; no code handoff, ${owner()} must ask for PR code`
 }
 
-// knowledge/org/project-lifecycle/README § Product post-launch review ------------------------------------------------------------
-
-export function reviewChannel(c: Call): string | undefined {
-  for (const [k, v] of Object.entries(c)) {
-    if (!/^(channel(_id|_name|_names)?|name|conversation(_name)?)$/.test(k)) continue
-    const vals = Array.isArray(v) ? v : [v]
-    const hit = vals.find(s => typeof s === 'string' && closed().some(ch => new RegExp(`${esc(ch)}(?![\\w-])`, 'i').test(s)))
-    if (hit !== undefined)
-      return `${c.tool.replace(/^.*__slack_/, '')} in #${closed().find(ch => new RegExp(esc(ch), 'i').test(String(hit)))}`
-  }
-  return undefined
-}
-
 // ---------------------------------------------------------------------------
 // Config helpers.
 
@@ -2119,11 +1904,3 @@ const prodWords = (): RegExp => {
   return w.length ? new RegExp(w.map(esc).join('|'), 'i') : /(?!)/
 }
 const prodLabel = () => strings(gateKeys().prodWords).join('/') || 'production'
-/** Channels the owner opens themselves (config gate.closedChannels), no leading #. */
-const closed = () => strings(gateKeys().closedChannels).map(c => c.replace(/^#/, ''))
-/** What to do instead of a hand edit of the hub page. */
-function hubFix(): string {
-  const g = generated('hub-index')
-  const src = gateKeys().hub?.source
-  return `${typeof src === 'string' && src ? `; edit ${src}` : ''}${g?.by ? ` and run ${g.by}` : ''}`
-}

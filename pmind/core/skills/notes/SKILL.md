@@ -1,7 +1,7 @@
 ---
 name: notes
 description: >-
-  Note-taking mode. Append the owner's words verbatim to notes/YYYY-MM-DD.md in the brain, reply with a bare dot, and build nothing until they say "build". Also catches a one-line note to self mid-session and asks "note or do it now?" before acting. Use for "taking notes", "note mode", "take notes", "notes from the meeting", "note to self"; exit on "done", "stop notes", "exit note mode". Not for: what waits on the owner right now (use whats-open); recording a decision (use prioritize).
+  Note-taking mode. Append the owner's words verbatim to notes/YYYY-MM-DD.md in the brain, reply with the note-mode reply PERSONAL.md § Replies sets (default a bare dot), and build nothing until they say "build". Also catches a one-line note to self mid-session and asks "note or do it now?" before acting. Use for "taking notes", "note mode", "take notes", "notes from the meeting", "note to self"; exit on "done", "stop notes", "exit note mode". Not for: what waits on the owner right now (use whats-open); recording a decision (use prioritize).
 ---
 
 # Notes
@@ -29,7 +29,7 @@ Stay in the mode across turns until an exit word.
    EOF
    ```
 
-3. **Reply `·`** and nothing else. No questions, analysis, de-slop, tightening, correcting, summarizing or acting.
+3. **Reply with the note-mode reply** from PERSONAL.md § Replies, row "Note-mode reply" (default `·`), and nothing else. No questions, analysis, de-slop, tightening, correcting, summarizing or acting.
 4. **Live meeting.** While the owner dictates calls from a meeting, keep writing notes. Do not edit the artifact per call. Keep one running section per person and one for what still needs folding in.
 5. **On "build"**, apply the whole set of notes in one pass, build, and name the check run. A note with no clear home: [`../../rules/unclear-items.md`](../../rules/unclear-items.md)
 6. **On exit,** return to normal work. Notes stay raw until the owner asks for something.
@@ -40,8 +40,9 @@ Stay in the mode across turns until an exit word.
 
 1. A short "go over X" or "get X from Y" line on a topic unrelated to the current thread: ask one line, "note or do it now?", before acting
 2. Anything that touches a customer account waits for that answer, always
-3. "Note": append it verbatim (step 2), reply `·`, go back to the current work
+3. "Note": append it verbatim (step 2), reply with the note-mode reply (§ Steps, step 3), go back to the current work
 4. "Now": do it
+5. Reading notes back: quote the owner's words only; never guess which project or person a note belongs to. Context matters: ask
 
 ## What went wrong before, and the fix
 

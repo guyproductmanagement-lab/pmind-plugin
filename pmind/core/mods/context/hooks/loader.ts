@@ -8,7 +8,8 @@ import type { EngineInterface } from 'claude-code'
 // loop. `loads_on: index` never path-loads: the rules index line for that file is always on.
 //
 // It acts in every session, the brain's own included: Claude Code loads .claude/rules/ by itself
-// in a session started in the brain, but never the rulesRoots folders. It never blocks; an error
+// in a session started at the brain root, but never the rulesRoots folders, so there the tool.call
+// side (register.ts) leaves .claude/rules/ out; elsewhere it loads it. It never blocks; an error
 // adds nothing. Only type imports here, so a plain `node` run of the disk checks
 // (tests/disk.mjs) can load this file as it is.
 

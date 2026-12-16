@@ -1,5 +1,5 @@
 ---
-description: "Cut a file hard and strip the AI voice without losing a fact. Use for de-slop, deslop, tighten, \"make it shorter\", \"was this deslopped?\", and on every drafts/ file a skill or subagent writes."
+description: "Cut a file hard and strip the AI voice without losing a fact. Use for de-slop, deslop, tighten, \"make it shorter\", \"was this deslopped?\", and on drafts/ files a skill or subagent writes when PERSONAL.md § Writing taste sets De-slop to always."
 ---
 # /deslop
 
@@ -9,16 +9,17 @@ Brain root: see [`load.md`](./load.md). Python: `python3` on Mac and Linux, `py 
 
 ## How to cut
 
-- The owner's language: words the owner and the team use, or plain everyday ones (PERSONAL.md § Writing taste, Vocabulary). No coined labels, no audit or template terms.
+- Words and missing facts: [`AGENTS.md`](../../AGENTS.md) § Output style; no audit or template terms either
 - Tighten, keep the context: every line still makes sense alone to its reader
 - Clarity beats the floor when they conflict: pass `--floor N --reason "<why>"` and say why in the reply
-- Chat and ticket text has no floor: PERSONAL.md § Tightening strength, the chat and ticket floor row (0 when the row is missing). The fact check still runs
-- Never invent: a fact, number, name or example you do not have from a source is written `[NEED SPECIFIC: what is missing]`. List every one for the owner before the final version; fill or cut each
+- Chat and ticket text uses PERSONAL.md § Tightening strength, the chat and ticket floor row (default any cut: fewer words than before; 0: may cut nothing). The fact check still runs
+- List every `[NEED SPECIFIC: ...]` for the owner before the final version; fill or cut each
 
 ## When the file is the owner's own text
 
-Frozen text (PERSONAL.md § Frozen text) stays byte for byte. If the owner asks you to edit their own document:
-Only part of a file may change when the rest is frozen: cut that section alone, measure the floor on it, and run the fact check on the whole file (stage 4, section only).
+Frozen text (PERSONAL.md § Frozen text) stays byte for byte. Only part of a file may change when the rest is frozen: cut that section alone, measure the floor on it, and run the fact check on the whole file (stage 4, section only).
+
+If the owner asks you to edit their own document:
 
 1. List their stock phrases from the original and count them; reuse them wherever one does the job
 2. Match their formatting exactly: bold labels, bullet form, closers
@@ -33,7 +34,7 @@ Only part of a file may change when the rest is frozen: cut that section alone, 
 
 ```bash
 cp <file> /tmp/deslop-before-$(basename <file>)
-python3 <brain>/core/scripts/deslop.py <file>
+python3 <brain>/core/scripts/deslop.py --write <file>
 ```
 
 **2. Judged.** `python3 <brain>/core/scripts/deslop.py --worklist <file>` prints one record per item. Work it item by item:
@@ -43,7 +44,7 @@ python3 <brain>/core/scripts/deslop.py <file>
 - `vague-quantifier`, `vague-subject`: name the number or the thing, or write `[NEED SPECIFIC:...]`
 - `bold-leadins` over five: a template is doing the thinking. Cut it
 
-Then the fat pass. List every line that repeats another line, belongs to an option already dropped, explains what any company would know, or asks a question with guessed answers in it. Show cut or keep for each before cutting. Lines the owner wrote need their yes.
+Then the fat pass. List every line that repeats another line, belongs to an option already dropped, explains what any company would know, or asks a question with guessed answers in it. Show cut or keep for each before cutting, per PERSONAL.md § Tightening strength, the `Fat pass:` row: `show the list first` (default, or no row) as written; `cut and name`: cut them and name only the lines cut. Lines the owner wrote need their yes either way.
 
 Then cut what no rule sees: two sections on the same ground are one; a table and prose saying the same thing are the table.
 
@@ -52,10 +53,10 @@ Then cut what no rule sees: two sections on the same ground are one; a table and
 **4. Verify.**
 
 ```bash
-python3 <brain>/core/scripts/deslop_verify.py /tmp/deslop-before-$(basename <file>) <file>
+python3 <brain>/core/scripts/deslop_facts.py verify /tmp/deslop-before-$(basename <file>) <file>
 ```
 
-- Exit 0: report the `words before -> after` line
+- Exit 0: report per the `Report the cut:` row (AGENTS.md § Tightening is measured); 4b's result lines still go to the caller
 - Exit 1: a fact or quoted line went missing. Restore it and cut elsewhere
 - Exit 2: under the floor (PERSONAL.md § Tightening strength). Go again
 - The owner asked to add content: `--grew "<the ask, in their words>"`
@@ -69,21 +70,21 @@ B=$(basename <file>); H="## <exact heading of the section that may change>"
 section(){ awk -v h="$H" 'index($0,h)==1{on=1;print;next} on&&/^##? /{on=0} on' "$1"; }
 section /tmp/deslop-before-$B > /tmp/deslop-section-before-$B
 section <file> > /tmp/deslop-section-after-$B
-python3 <brain>/core/scripts/deslop_verify.py /tmp/deslop-section-before-$B /tmp/deslop-section-after-$B
-python3 <brain>/core/scripts/deslop_verify.py /tmp/deslop-before-$B <file> --floor 0 --reason "only $H may change; section cut <N>%"
+python3 <brain>/core/scripts/deslop_facts.py verify /tmp/deslop-section-before-$B /tmp/deslop-section-after-$B
+python3 <brain>/core/scripts/deslop_facts.py verify /tmp/deslop-before-$B <file> --floor 0 --reason "only $H may change; section cut <N>%"
 ```
 
 - The section call must exit 0; its percent goes in `--reason` and in the reply
 - Several sections may change: one section call each
 - Never `--floor 0` without a passing section call, except chat or ticket text
 
-**4b. Run by a subagent, or by a skill on its own output:** stages 1 to 5 on every `drafts/` file the run wrote. The report ends with one result line per file: the path, the sha256 of its final bytes, the verifier's `words before -> after` line, and `CLEAN`, the rejects left, or "review skipped: under the short-text limit". No result line means the run is not done. A subagent that cannot spawn the stage 5 reviewer says so in that line, and the main session runs stage 5 before it shows or commits the file.
+**4b. Run by a subagent, or by a skill on its own output:** when the De-slop row (PERSONAL.md § Writing taste) is always, or the text is feature or marketing copy: stages 1 to 5 on every `drafts/` file the run wrote. The report ends with one result line per file: the path, the sha256 of its final bytes, the verifier's `words before -> after` line, and `CLEAN`, the rejects left, or "review skipped: under the short-text limit". No result line means the run is not done. A subagent that cannot spawn the stage 5 reviewer says so in that line, and the main session runs stage 5 before it shows or commits the file.
 
 **5. Fresh review, on the final version.** Placeholders filled first. Under the short-text limit (PERSONAL.md § Tightening strength, the fresh-review row; 150 words when the row is missing), run the added-fact check below and skip the review agent.
 
 Added-fact check: `python3 <brain>/core/scripts/deslop_facts.py <final file> /tmp/deslop-before-<basename> <each source the text cites>`. Every number, date, name, quote or link no source holds is listed. Fix it, trace it to a source and add that file, or turn it into `[NEED SPECIFIC:...]`. Rerun until exit 0.
 
-Then spawn an `audit` agent on a different model from the writer. Give it three things only: the final text in full, the path to `<brain>/AGENTS.md` § De-slop, the path to `<brain>/personal/voice-examples.md`. No drafting history.
+Then spawn an `audit` agent on the model PERSONAL.md § Tightening strength, the `Fresh review model:` row, names (default, or no row: any model other than the writer's). Give it three things only: the final text in full, the path to `<brain>/AGENTS.md` § De-slop, the path to `<brain>/personal/voice-examples.md`. No drafting history.
 
 ```text
 Read <brain>/AGENTS.md, section "De-slop, the banlist". Then review the text below against it.
@@ -124,4 +125,4 @@ The gate mod blocks a send, ticket write or clipboard copy of draft text until a
 
 ## Learn and improve
 
-Lessons: `<brain>/.claude/commands/lessons/deslop.md`. Loop: [`core/skills/_learn.md`](../../core/skills/_learn.md).
+Lessons: the lessons file in this command's Skill rules row (COMPANY.md or PERSONAL.md § Skill rules), else `<brain>/.claude/commands/lessons/deslop.md`. Loop: [`core/skills/_learn.md`](../../core/skills/_learn.md).

@@ -1,5 +1,7 @@
 # Product strategy
 
+- Last reviewed: <YYYY-MM-DD>
+
 <!-- Changing this file needs the owner's yes (AGENTS.md § Ask vs act). -->
 
 ## The number we steer by

@@ -1,5 +1,4 @@
 import type { EngineInterface } from 'claude-code'
-import { owner } from './data'
 
 // The permission log, part of the gate's decider: logs every permission dialog that reaches the owner.
 //
@@ -10,8 +9,6 @@ import { owner } from './data'
 //      decider (core/mods/gate/hooks/decide.ts) is the one decider: it allows every dialog it does not
 //      keep for the owner, and the dialogs it keeps must stay, so an allow rule is never right for one.
 //      Only a dialog that reaches the owner is logged: one the hooks beneath answered is not.
-//   3. The next UserPromptSubmit of that session still tells Claude, once, of a rule an older
-//      version added and has not announced (an "added" line with no "announced" line).
 //
 // The log is the only state.
 
@@ -158,24 +155,12 @@ export const askRuleHit = (command: string, rules: string[]): string | undefined
 export type LogLine = {
   date: string
   session: string
-  kind: 'prompt' | 'added' | 'announced' | 'error'
+  kind: 'prompt'
   pattern: string
   tool?: string
   agent?: string
-  never?: true
   detail?: string
 }
-
-const parseLog = (text: string): LogLine[] =>
-  text.split('\n').flatMap(line => {
-    if (line.trim() === '') return []
-    try {
-      const v = JSON.parse(line) as LogLine
-      return v && typeof v.pattern === 'string' ? [v] : []
-    } catch {
-      return []
-    }
-  })
 
 async function homeOf($: EngineInterface): Promise<string | undefined> {
   const home = (await $.env.get('HOME')) || (await $.env.get('USERPROFILE'))
@@ -215,7 +200,6 @@ export function recordPrompt($: EngineInterface, e: { session_id: string; agent_
     if (!home) return
     const logPath = `${home}/.claude/permission-watch/log.jsonl`
     const text = await readOr($, logPath)
-    const lines = parseLog(text ?? '')
     const command = e.tool_name === 'Bash' || e.tool_name === 'PowerShell' ? str((e.tool_input as Record<string, unknown> | null)?.command) : undefined
     const settingsText = await readOr($, `${home}/.claude/settings.json`)
     const askHit = command !== undefined
@@ -232,38 +216,8 @@ export function recordPrompt($: EngineInterface, e: { session_id: string; agent_
   })
 }
 
-/** The note for the next prompt naming each rule added in this session and not yet announced. */
-export const announceNote = (rules: string[]): string =>
-  rules.length === 1
-    ? `permission-watch added the rule \`${rules[0]}\` to permissions.allow in ~/.claude/settings.json after 3 permission prompts for it. In your reply, say in one plain line that this rule was added and that ${owner()} will not be asked for it again.`
-    : `permission-watch added these rules to permissions.allow in ~/.claude/settings.json after 3 permission prompts each: ${rules.map(r => `\`${r}\``).join(', ')}. In your reply, say in one plain line which rules were added and that ${owner()} will not be asked for them again.`
-
-function takeAnnouncements($: EngineInterface, session: string) {
-  return serial(async (): Promise<string[]> => {
-    const home = await homeOf($)
-    if (!home) return []
-    const logPath = `${home}/.claude/permission-watch/log.jsonl`
-    const text = await readOr($, logPath)
-    if (text === undefined) return []
-    const lines = parseLog(text).filter(l => l.session === session)
-    const done = new Set(lines.filter(l => l.kind === 'announced').map(l => l.pattern))
-    const rules = [...new Set(lines.filter(l => l.kind === 'added' && !done.has(l.pattern)).map(l => l.pattern))]
-    if (rules.length === 0) return []
-    const date = await dateOf($)
-    await append($, logPath, text, rules.map(pattern => ({ date, session, kind: 'announced' as const, pattern })))
-    return rules
-  })
-}
-
-// The gate's register calls these: the log row after the decider kept a dialog and nothing beneath
-// decided it (the dialog the owner sees), and the one-time note on the next prompt.
+// The gate's register calls this: the log row after the decider kept a dialog and nothing beneath
+// decided it (the dialog the owner sees).
 export async function permissionLog($: EngineInterface, e: { session_id: string; agent_id?: string; tool_name: string; tool_input: unknown }, r: { decision?: unknown }): Promise<void> {
   if (r.decision === undefined) await recordPrompt($, e).catch(() => undefined)
-}
-
-export async function permissionAnnounce($: EngineInterface, e: { session_id: string; agent_id?: string }, r: { block?: unknown; additionalContext?: string[] }) {
-  if (e.agent_id !== undefined || r.block !== undefined) return r
-  const rules = await takeAnnouncements($, e.session_id).catch(() => [] as string[])
-  if (rules.length === 0) return r
-  return { ...r, additionalContext: [...(r.additionalContext ?? []), announceNote(rules)] }
 }

@@ -185,66 +185,6 @@ def flag_multi_sentence_bullets(text):
             yield n, plain(body).strip()[:90], f"{len(big)} sentences in one bullet, split it"
 
 
-# A success-criteria heading, in any case (PERSONAL.md § Writing taste, PRD headers, sets the case),
-# so the match is on the words, not on the heading level: "## Success criteria", "**SUCCESS
-# CRITERIA**" and a bare "SUCCESS CRITERIA" line all count.
-SC_HEAD = re.compile(r"^\s*(?:#{1,6}\s*)?\**\s*SUCCESS CRITERI(?:A|ON)\b", re.I)
-ALLCAPS_HEAD = re.compile(r"^\**\s*[A-Z][A-Z /&]{4,}\**\s*$")
-SUCCESS_CRITERION_LINES = 2
-
-
-def flag_success_criteria_lines(text):
-    """Rule: every success criterion is 1 to 2 lines.
-
-    Lines means source lines: the criterion's own bullet line plus its continuation lines. A
-    criterion written as one very long line is caught by the bullet ceiling instead, so there is
-    no need to invent a rendered-width threshold here.
-
-    Criteria written to the rule are one line, occasionally two, so a clean file shows zero hits
-    and zero false positives.
-    """
-    lines = text.split("\n")
-    masked = fence_mask(text)
-    i = 0
-    while i < len(lines):
-        if i + 1 in masked or not SC_HEAD.match(lines[i]):
-            i += 1
-            continue
-        j = i + 1
-        cur = None
-        start = 0
-        count = 0
-
-        def over():
-            if cur is not None and count > SUCCESS_CRITERION_LINES:
-                return (start, cur[:90],
-                        f"{count} lines, the ceiling is {SUCCESS_CRITERION_LINES}")
-            return None
-
-        while j < len(lines):
-            ln = lines[j]
-            if HEADING.match(ln) or ALLCAPS_HEAD.match(ln.strip()):
-                break
-            m = BULLET.match(ln)
-            if m:
-                hit = over()
-                if hit:
-                    yield hit
-                cur, start, count = m.group(3), j + 1, 1
-            elif not ln.strip():
-                hit = over()
-                if hit:
-                    yield hit
-                cur, count = None, 0
-            elif cur is not None:
-                count += 1
-            j += 1
-        hit = over()
-        if hit:
-            yield hit
-        i = j
-
-
 # The vocabulary half of this already blocks in artifact_gate.py as P_SCENE. What that gate
 # cannot do is the position half, which its own comment calls out as not built: it scans rendered
 # HTML, where nothing marks the first sentence of a section. Here the heading is right there.

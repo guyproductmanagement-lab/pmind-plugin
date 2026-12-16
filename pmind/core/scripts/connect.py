@@ -560,21 +560,37 @@ class Brain:
                 cell = f"{cell} {own}"
             elif prefix:
                 cell = f"{cell} ({prefix})"
-            elif cat.get("prefix_needed") and not self.confirmed_prefix(cell):
+            elif cat.get("prefix_needed") and not self.confirmed_prefix(cell, route):
+                assumed = self.assumed_prefix(cell)
+                if assumed and route != "MCP server":
+                    # make_config.py gates the bare name with its own default; say that, not "unknown"
+                    head = (f"{cat['title']}: brain.config.json gates {cell} as {assumed} (the claude.ai "
+                            "connector). If you connected it another way")
+                else:
+                    head = (f"{cat['title']}: no known connector prefix for {cell}"
+                            + (f" ({route})" if route else "") + ". To fix it")
                 self.notes.append(
-                    f"{cat['title']}: no known connector prefix for {cell}" + (f" ({route})" if route else "")
-                    + ". Run `claude mcp list` (or /mcp), find its server name, and add the prefix in brackets"
+                    head + ", run `claude mcp list` (or /mcp), find its server name, and add the prefix in brackets"
                     f" to its Tool cell in the Tools table of company/COMPANY.md: {cell} (mcp__<server>__).")
             in_brain = bool(opt and opt.get("cell"))
             self.company = set_tool(self.company, cat["domain"], cell,
                                     notes=None if in_brain else notes, clear=notes if in_brain else None)
         self.state = set_state(self.state, cat["id"], tool or "-", status, date)
 
-    def confirmed_prefix(self, name: str) -> bool:
-        """make_config maps this bare name to a prefix whose tools are confirmed live (the claude.ai
-        Slack connector), so the Tool cell needs no bracket and the owner no claude mcp list."""
-        prefix = make_config.connector_for(name, make_config.extra_connectors(self.root / "company"))
-        return bool(prefix and make_config.SEND_TOOLS.get(prefix, (False, []))[0])
+    def assumed_prefix(self, name: str) -> str | None:
+        """The prefix make_config.py gives this bare name (its CONNECTORS table), or None."""
+        return make_config.connector_for(name, make_config.extra_connectors(self.root / "company"))
+
+    def confirmed_prefix(self, name: str, route: str | None = None) -> bool:
+        """The Tool cell needs no bracket and the owner no claude mcp list: make_config.py maps the
+        bare name to a claude.ai connector prefix and the owner picked that route, or the prefix's
+        send tools are confirmed live (SEND_TOOLS: the claude.ai Slack connector)."""
+        prefix = self.assumed_prefix(name)
+        if not prefix:
+            return False
+        if prefix in make_config.SEND_TOOLS:
+            return make_config.SEND_TOOLS[prefix][0]
+        return route == "claude.ai connector" and prefix.startswith("mcp__claude_ai_")
 
     def work_tools_changed(self) -> bool:
         def body(text):

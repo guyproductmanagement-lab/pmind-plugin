@@ -94,3 +94,23 @@ export function isBroad(prompt: string): boolean {
 export function isMultiPart(prompt: string): boolean {
   return askCount(prompt) >= 2 || fileCount(prompt) >= 2 || pullCount(prompt) >= 2 || isBroad(prompt)
 }
+
+// A prompt made only of plain questions ("what is open? who owns it?") asks for an answer, not
+// work: no list item, no ask verb, no request worded as a question ("can you ...?"), no broad ask.
+export function onlyQuestions(prompt: string): boolean {
+  if (isBroad(prompt)) return false
+  const lines = stripUrls(prompt).split('\n').map(l => l.trim()).filter(l => l !== '')
+  let questions = 0
+  for (const line of lines) {
+    if (LIST_ITEM.test(line)) return false
+    const parts = line.split(/(?<=[.?!;])\s+/).map(p => p.trim()).filter(p => p !== '')
+    for (const p of parts) {
+      if (ASK_VERB.test(p) || REQUEST.test(p)) return false
+      if (/\?$/.test(p)) questions++
+    }
+  }
+  return questions > 0
+}
+
+/** A multi-part ask that is work, so the fan-out note is worth its line. */
+export const isMultiPartWork = (prompt: string): boolean => isMultiPart(prompt) && !onlyQuestions(prompt)

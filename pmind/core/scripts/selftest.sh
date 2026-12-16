@@ -2,8 +2,7 @@
 # One command runs every brain self-test and prints a pass/fail table.
 #
 #   bash core/scripts/selftest.sh           de-slop fixtures, structure, shared hook copies, config, tests, leaks,
-#                                      rules, loader (every rules folder loads), pull (brain pull at
-#                                      session start), carry check,
+#                                      rules, loader (every rules folder loads), carry check,
 #                                      near-duplicate rules (warns), cites and paths
 #   bash core/scripts/selftest.sh --evals   also the skill regression evals (calls the model, costs money)
 #   bash core/scripts/selftest.sh --share   before a copy leaves the machine: leak hits in your own
@@ -113,26 +112,12 @@ near_dup_step() {
   return 3
 }
 
-# engine_only <command...>: the mods (and examples/) ship only in the engine clone; a brain that
-# core/scripts/install.py made installs the mods as plugins and has no core/mods/ folder, so these rows skip.
-engine_only() {
-  [ -d core/mods ] || { echo "no core/mods/ here: the mods live in the engine clone and install as plugins; skipped"; return 4; }
-  "$@"
-}
-
 # The context mod's loader on examples/acme-notes: a home session gets the writing rules on drafts/,
 # a subagent the discovery rules on knowledge/users/, and the fixture per rules folder fails a
 # folder that never loads. Needs node 24 or newer (it runs .ts as is); skipped without it.
 loader_step() {
   command -v node >/dev/null 2>&1 || { echo "node not on PATH; skipped"; return 4; }
   node core/mods/context/tests/acme.mjs
-}
-
-# The context mod's SessionStart brain pull on throwaway clones: behind, current, dirty, diverged, offline.
-pull_step() {
-  command -v node >/dev/null 2>&1 || { echo "node not on PATH; skipped"; return 4; }
-  command -v git >/dev/null 2>&1 || { echo "git not on PATH; skipped"; return 4; }
-  node core/mods/context/tests/pull.mjs
 }
 
 # --brain: the rows that read a brain's own files, against that brain; the engine's rows are skipped.
@@ -184,7 +169,7 @@ if [ -n "$BRAIN" ]; then
 else
   step deslop    "${PY[@]}" core/scripts/deslop.py --selftest
   step structure "${PY[@]}" core/scripts/selftest_checks.py structure
-  step shared    engine_only "${PY[@]}" core/scripts/sync_shared.py --check
+  step shared    "${PY[@]}" core/scripts/sync_shared.py --check
   step config    "${PY[@]}" core/scripts/selftest_checks.py config
   step tests     "${PY[@]}" core/scripts/selftest_checks.py tests
   step leaks     "${PY[@]}" core/scripts/selftest_checks.py leaks ${SHARE[@]+"${SHARE[@]}"}
@@ -192,8 +177,7 @@ else
   # a hit outside archive/ fails, no list is a skip.
   step engleaks  "${PY[@]}" core/scripts/selftest_checks.py leaks --engine
   step rules     "${PY[@]}" core/scripts/selftest_checks.py rules ${INBOX[@]+"${INBOX[@]}"}
-  step loader engine_only loader_step
-  step pull engine_only pull_step
+  step loader    loader_step
   step carry     "${PY[@]}" core/scripts/carry_check.py --selftest
   step neardup near_dup_step
   step cites     "${PY[@]}" core/scripts/check_cites.py . --ignore core/scripts/check_cites-ignore.txt

@@ -20,9 +20,9 @@ Source: [track open items, close each only on a quoted line](https://docs.typesa
 ## Close an item
 
 - Tick an item closed only with a verbatim quote and a link from the source
-- Write them under the item: `Closed <date>: "<verbatim quote>" Source: <link>`
-- Then move the item, verbatim with its source link, to the end of this month's closed log (COMPANY.md § Paths, row "Waiting list closed lines, monthly") the same turn
-- Before adding a new item, search the closed logs of the last 90 days for its source link. Found: add it again only when a source line is newer than the close
+- Write them under the item: `Closed <date>, <who>: "<verbatim quote>" Source: <link>. Was: <item>`
+- Then move the item, verbatim with its source link, to the end of this month's closed log (COMPANY.md § Paths, row "Waiting list closed lines, monthly"; default `knowledge/org/logs/waiting-closed-<YYYY-MM>.md`) the same turn
+- Before adding a new item, search the closed logs of the last <PERSONAL.md § Cadence settings, Closed-log lookback, default 90> days for its source link. Found: add it again only when a source line is newer than the close
 - No quote: the item stays open, shown as "likely done, confirm"
 - The owner's own word closes an item too, quoted from `notes/` or the chat
 

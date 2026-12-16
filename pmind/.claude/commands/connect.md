@@ -38,3 +38,7 @@ The talking version of `core/scripts/connect.py`. Same catalog, same writes: the
 - Reads only. A connector's writes follow COMPANY.md § Write gates and the owner's yes, as everywhere else
 - No credential, token or key goes in any brain file or in the answers file
 - The catalog and the extra file are the one list of tools and commands; never give a command or server URL that is not in them
+
+## Learn and improve
+
+Lessons: the lessons file in this command's Skill rules row (COMPANY.md or PERSONAL.md § Skill rules), else `<brain>/.claude/commands/lessons/connect.md`. Loop: [`core/skills/_learn.md`](../../core/skills/_learn.md).

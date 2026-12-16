@@ -91,6 +91,31 @@ class FixShippedTest(unittest.TestCase):
         self.brain(updated="2026-03-01", extra=checked)
         self.assertIn("Export takes too long |", self.run_main()[1])
 
+    def test_section_style_links_match(self):
+        """The brain's cite style: a link or bare name to insights.md, then § and the theme."""
+        self.brain()
+        for line in ("- Teams: [insights](../../users/insights.md) § Export takes too long, said on 3 calls",
+                     "- Teams: `insights.md` § Export takes too long",
+                     "- Teams: knowledge/users/insights.md § export takes too long"):
+            (self.root / "knowledge/product/features/fast-export.md").write_text(
+                "# Fast export\n\n## At a glance\n- Stage: live\n- Updated: 2026-02-01\n\n## Who it is for\n"
+                + line + "\n", encoding="utf-8")
+            out = self.run_main()[1]
+            self.assertIn("Export takes too long | fix: Fast export", out, line)
+
+    def test_section_style_unknown_theme_is_silent(self):
+        self.brain()
+        (self.root / "knowledge/product/features/fast-export.md").write_text(
+            "# Fast export\n- Stage: live\n- Updated: 2026-02-01\n"
+            "- [insights](../../users/insights.md) § Export is fine now\n", encoding="utf-8")
+        self.assertIn("none", self.run_main()[1])
+
+    def test_help_exits_0(self):
+        with contextlib.redirect_stdout(io.StringIO()) as buf, self.assertRaises(SystemExit) as cm:
+            F.main(["--help"])
+        self.assertEqual(cm.exception.code, 0)
+        self.assertIn("usage: fix_shipped.py", buf.getvalue())
+
     def test_anchor(self):
         self.assertEqual(F.anchor("Export takes too long, sometimes!"), "export-takes-too-long-sometimes")
 

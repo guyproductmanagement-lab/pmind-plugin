@@ -1,7 +1,7 @@
 ---
 name: roadmap
 description: >-
-  Build, review or change a themes-over-features product roadmap (Now, Next, Later) with the Product Roadmaps Relaunched method. Build runs the 8-step sequence and the ROI scorecard; review scores the 14-question health check out of 22; change writes the why, what, when note. Use for "roadmap", "build the roadmap", "review the roadmap", "is our roadmap healthy", "roadmap change", "we need to move X on the roadmap", "now next later", "prioritize the themes". Not for: ranking items inside a theme or a backlog (use prioritize); checking drift from the strategy (use strategy-check).
+  Build, review or change a themes-over-features product roadmap (Now, Next, Later) with the Product Roadmaps Relaunched method. Build runs the 8-step sequence and the ROI scorecard; review scores the 14-question health check out of 22; change writes the why, what, when note. Use for "roadmap", "build the roadmap", "review the roadmap", "is our roadmap healthy", "roadmap change", "we need to move X on the roadmap", "now next later", "prioritize the themes". Not for: ranking items inside a theme or a backlog (use prioritize); checking drift from the strategy (use strategy-check); a deck that presents the roadmap, such as a roadmap deck for customers (use deck).
 ---
 
 # Roadmap skill
@@ -63,7 +63,7 @@ Worked example: [`examples.md`](./examples.md).
 9. **Self-check.** Run the health check (template § 7) on the draft; show the score only when under 18 or asked
 10. **Claims check.** Every vision line, objective, metric, need and date points at a brain or `source/` file.
     - Unbacked lines go to a "cut, confirm?" list
-11. **De-slop** the draft with `/deslop`, then show it
+11. **De-slop** the draft with `/deslop` when PERSONAL.md § Writing taste sets De-slop to always (the default); on ask: only when the owner asks. Then show it
     - Nothing leaves the chat or reaches a gated system (COMPANY.md § Write gates) without the owner's yes
 
 ## Review pass
@@ -95,10 +95,12 @@ Worked example: [`examples.md`](./examples.md).
 - Gut, sales asks, analyst views and request counts are inputs, never the ranking
 - Compare like with like: theme with theme, feature with feature
 
-## Known problems
+## What went wrong before, and the fix
 
-- A scorecard number looks precise and hides a weak strategy. Show the columns, not only the total.
-- Owners ask for features with dates: build the grid, link the dated list in the release plan
+| Problem | Fix |
+| --- | --- |
+| A scorecard number looked precise and hid a weak strategy | Show the columns, not only the total |
+| Owners asked for features with dates | Build the grid; link the dated list in the release plan |
 
 ## Learn and improve
 

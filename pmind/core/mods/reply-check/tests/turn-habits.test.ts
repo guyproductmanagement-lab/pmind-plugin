@@ -1,16 +1,15 @@
 import { expect, test } from 'claude-code/testing'
 import { checkTurn, noteText, type ToolRec } from '../hooks/register'
 import {
-  checkHabits, findAgentScope, findConfigClaim, findDeckPdf, findFlagsProd,
-  findGtmCount, findLearningFirst, findLoopIn, findMemoryFirst,
-  findPaneWidth, findPersonalWork, findProtoQuiet, findReadOrder, findRetroSources, findStalledPolish, findTaskEach, findTellOwner as findTellTool,
+  checkHabits, findAgentScope, findConfigClaim, findLearningFirst, findLoopIn, findMemoryFirst,
+  findPaneWidth, findPersonalWork, findReadOrder, findTaskEach,
   findTypoGuess, isCorrection, isOwnerPrompt, READ_ORDER, type HabitTurn,
 } from '../hooks/turn-habits'
 import { rowHits } from '../hooks/vocab'
 import { say } from '../hooks/notes'
 import './fixture'
 
-// own-label, hedge-quote, agenda-minutes and tell-owner's reply half are checks.json pattern rows:
+// own-label, hedge-quote and agenda-minutes are checks.json pattern rows:
 // these shims run the fixture rows the way the Stop check does.
 const rowHit = (id: string, group?: string) => (t: HabitTurn | string) => {
   const x = typeof t === 'string' ? { answer: t, prompt: undefined } : t
@@ -20,21 +19,11 @@ const rowHit = (id: string, group?: string) => (t: HabitTurn | string) => {
 const findOwnLabel = rowHit('own-label')
 const findHedgeQuote = rowHit('hedge-quote')
 const findAgendaMinutes = rowHit('agenda-minutes')
-const findTellOwner = (t: HabitTurn) => findTellTool(t) ?? rowHit('tell-owner', 'reply')(t)
 
 const T = (answer: string, extra: Partial<HabitTurn> = {}): HabitTurn => ({ answer, tools: [], ...extra })
 const ran = (tool: string, input: Record<string, unknown> = {}, ok = true): ToolRec => ({ tool, input, ok })
 const agent = (prompt: string, extra: Record<string, unknown> = {}) => ran('Agent', { description: 'x', prompt, ...extra })
 const MEM = '/Users/you/.claude/projects/-Users-you/memory/a.md'
-
-test('tell-owner: "tell Pat" then a drafted DM or a Slack send is a hit; analysis left in the brain is not', () => {
-  expect(findTellOwner(T('Drafted a DM to Pat with the numbers.', { prompt: 'tell Pat the result' }))?.detail).toBe('reply')
-  expect(findTellOwner(T('Done.', { prompt: 'tell Casey', tools: [ran('mcp__claude_ai_Slack__slack_send_message')] }))?.detail).toBe('tool')
-  expect(findTellOwner(T('Numbers are in drafts/x.md for when you tell him.', { prompt: 'tell Pat the result' }))).toBeUndefined()
-  expect(findTellOwner(T('Drafted a DM to Pat.', { prompt: 'what did Pat say' }))).toBeUndefined()
-})
-
-// There is no send-now check: the brain never sends.
 
 test('loop-in: a sign-off step the owner did not ask for is a hit; a name the owner used or a negation is not', () => {
   expect(findLoopIn(T('Next: loop in Jordan before the ACM change.'))?.detail).toBe('Jordan')
@@ -107,43 +96,19 @@ test('memory-first: only a correction turn warns; a fresh task or a task notific
   expect(isOwnerPrompt({ prompt: 'no', source: 'system' })).toBe(false)
 })
 
-test('proto-quiet: a long reply in a prototype round turn is a hit', () => {
-  const skill = ran('Skill', { skill: 'pm-brain:prototype' })
-  expect(findProtoQuiet(T('a\nb\nc\nd\ne\nf\ng', { tools: [skill] }))?.detail).toBe('7')
-  // The old skill name, prototype-round, still counts.
-  expect(findProtoQuiet(T('a\nb\nc\nd\ne\nf\ng', { tools: [ran('Skill', { skill: 'pm-brain:prototype-round' })] }))?.detail).toBe('7')
-  expect(findProtoQuiet(T('a\nb\nc\nd\ne\nf\ng', { tools: [ran('Skill', { skill: 'pm-brain:prototype-stress' })] }))).toBeUndefined()
-  expect(findProtoQuiet(T('Ready: https://x', { tools: [ran('Bash', { command: 'proto.sh publish acme-site-demo demo-site' })] }))).toBeUndefined()
-  expect(findProtoQuiet(T('a\nb\nc\nd\ne\nf\ng', { tools: [ran('Bash', { command: 'proto.sh publish x --dry-run' })] }))).toBeUndefined()
-})
-
 test('pane-width: a size ask on a pane answered with a non-width edit is a hit', () => {
   const rows = ran('Edit', { file_path: '/b/mods/agents-pane/hooks/pane.tsx', new_string: 'const MAX_ROWS = 3' })
   const cols = ran('Edit', { file_path: '/b/mods/agents-pane/hooks/pane.tsx', new_string: 'columns: 40' })
   expect(findPaneWidth(T('x', { prompt: 'make the waiting box smaller', tools: [rows] }))?.quote).toContain('agents-pane')
   expect(findPaneWidth(T('x', { prompt: 'make the waiting box smaller', tools: [cols] }))).toBeUndefined()
   expect(findPaneWidth(T('x', { prompt: 'show fewer rows in the pane, make it smaller', tools: [rows] }))).toBeUndefined()
-  // The open items pane lives at mods/agents-pane/hooks/open-items.tsx; mods/open-items/ is no pane.
-  const items = ran('Edit', { file_path: '/b/mods/agents-pane/hooks/open-items.tsx', new_string: 'const MAX_ROWS = 3' })
-  const old = ran('Edit', { file_path: '/b/mods/open-items/hooks/register.tsx', new_string: 'const MAX_ROWS = 3' })
-  expect(findPaneWidth(T('x', { prompt: 'make the waiting box smaller', tools: [items] }))?.quote).toBe('mods/agents-pane/hooks/open-items.tsx')
-  expect(findPaneWidth(T('x', { prompt: 'make the waiting box smaller', tools: [old] }))).toBeUndefined()
-})
-
-test('stalled-polish: 3 failed headless or ffmpeg runs is a hit; 2 is not', () => {
-  const fail = ran('Bash', { command: 'npx playwright test rec.ts' }, false)
-  expect(findStalledPolish(T('x', { tools: [fail, fail, fail] }))?.detail).toBe('3')
-  expect(findStalledPolish(T('x', { tools: [fail, fail] }))).toBeUndefined()
-})
-
-test('deck-pdf: "save the decks" writing pptx or html, or a PDF with no page count, is a hit', () => {
-  const pptx = ran('Bash', { command: 'curl -o ~/Desktop/review-deck.pptx "https://x?mimeType=x"' })
-  expect(findDeckPdf(T('x', { prompt: 'save the cycle decks to my desktop', tools: [pptx] }))?.detail).toBe('format')
-  const pdf = ran('Bash', { command: 'curl -o ~/Desktop/review-deck.pdf "https://x/export/pdf"' })
-  expect(findDeckPdf(T('x', { prompt: 'save the decks', tools: [pdf] }))?.detail).toBe('count')
-  const count = ran('Bash', { command: 'pdfinfo ~/Desktop/review-deck.pdf | grep Pages' })
-  expect(findDeckPdf(T('x', { prompt: 'save the decks', tools: [pdf, count] }))).toBeUndefined()
-  expect(findDeckPdf(T('x', { prompt: 'open the deck', tools: [pptx] }))).toBeUndefined()
+  // Any mod's pane file counts, not one mod's folder; a test file or a non-hooks path is no pane.
+  const other = ran('Edit', { file_path: '/b/mods/team-pane/hooks/register.tsx', new_string: 'const MAX_ROWS = 3' })
+  const spec = ran('Edit', { file_path: '/b/mods/agents-pane/hooks/register.test.tsx', new_string: 'const MAX_ROWS = 3' })
+  const doc = ran('Edit', { file_path: '/b/mods/agents-pane/README.md', new_string: 'three rows' })
+  expect(findPaneWidth(T('x', { prompt: 'make the waiting box smaller', tools: [other] }))?.quote).toBe('mods/team-pane/hooks/register.tsx')
+  expect(findPaneWidth(T('x', { prompt: 'make the waiting box smaller', tools: [spec] }))).toBeUndefined()
+  expect(findPaneWidth(T('x', { prompt: 'make the waiting box smaller', tools: [doc] }))).toBeUndefined()
 })
 
 test('config-claim: a shortcut or after-restart promise with no look at settings is a hit', () => {
@@ -181,12 +146,6 @@ test('read-order customer: a customer-ask question with meeting notes before cha
   expect(findReadOrder(T('x', { prompt: 'summarize the Acme call', tools: [g] }))).toBeUndefined()
 })
 
-test('flags-prod: a feature-flags ask read from code with no Chrome read is a hit', () => {
-  const code = ran('Bash', { command: 'git grep -n featureFlag origin/main -- src' })
-  expect(findFlagsProd(T('x', { prompt: 'sort the feature flags', tools: [code] }))?.check).toBe('flags-prod')
-  expect(findFlagsProd(T('x', { prompt: 'sort the feature flags', tools: [code, ran('mcp__claude-in-chrome__read_page')] }))).toBeUndefined()
-})
-
 test('learning-first: a data summary that opens with a table is a hit', () => {
   expect(findLearningFirst(T('## Sessions\n| Account | Sessions |\n| a | 3 |', { prompt: 'summary of the booking page sessions' }))).toBeDefined()
   expect(findLearningFirst(T('Admins open Invoices first: 41 of 60 sessions.\n\n| a | b |', { prompt: 'summarize the usage data' }))).toBeUndefined()
@@ -198,33 +157,17 @@ test('read-order dev-prep: "ready for Quinn" with no ticket-tool read is a hit',
   expect(findReadOrder(T('x', { prompt: 'ready for Quinn?', tools: [ran('mcp__claude_ai_Linear__get_project')] }))).toBeUndefined()
 })
 
-test('gtm-count: over 8 GTM questions, or an internal note on a question, is a hit', () => {
-  const qs = Array.from({ length: 9 }, (_, i) => `${i + 1}. When does item ${i} need to work?`).join('\n')
-  expect(findGtmCount(T(qs, { prompt: 'questions for the gtm lead' }))?.detail).toBe('count')
-  expect(findGtmCount(T("1. When must Sync work? (Taylor's date)", { prompt: 'prep questions for gtm' }))?.detail).toBe('note')
-  expect(findGtmCount(T('1. When must Sync work?\n2. What must be live by the trial end?', { prompt: 'questions for the gtm lead' }))).toBeUndefined()
-  expect(findGtmCount(T(qs, { prompt: 'questions for Riley' }))).toBeUndefined()
-})
-
 test('agenda-minutes: an agenda turn asking about minutes is a hit', () => {
   expect(findAgendaMinutes(T('Should the 3 freed minutes go to item 4?', { prompt: 'cut item 2 from the agenda' }))).toBeDefined()
   expect(findAgendaMinutes(T('Cut. Item 3 is next?', { prompt: 'cut item 2 from the agenda' }))).toBeUndefined()
 })
 
-test('retro-sources: retro input with 3+ tickets, or drafted with no meeting-notes read, is a hit', () => {
-  expect(findRetroSources(T('- ACM-1 shipped\n- ACM-2 shipped\n- WEB-3 late', { prompt: 'retro input' }))?.detail).toBe('tickets')
-  expect(findRetroSources(T('- a\n- b\n- c', { prompt: 'prep my retro points' }))?.detail).toBe('meeting-notes')
-  // Ids under the shared team-key list only (./tickets.ts): standard names are no tickets.
-  expect(findRetroSources(T('UTF-8, SHA-256 and GPT-4 handling', { prompt: 'retro input', tools: [ran('mcp__fireflies__search_meetings')] }))).toBeUndefined()
-  expect(findRetroSources(T('- a\n- b\n- c', { prompt: 'retro', tools: [ran('mcp__fireflies__search_meetings')] }))).toBeUndefined()
-})
-
 test('turn habit checks run inside checkTurn and every note names its rule with no em dash', () => {
-  const t = { answer: 'Done.', prompt: 'tell me the ask', tools: [ran('Agent', { description: 'x', prompt: 'y' })], permissions: 0 }
+  const t = { answer: 'Done.', prompt: 'tell me the ask', tools: [ran('Agent', { description: 'x', prompt: 'y' })] }
   expect(checkTurn({ ...t, prompt: 'a task for each file' }).map(h => h.check)).toContain('task-each')
   const n = noteText(checkTurn({ ...t, prompt: 'a task for each file' }))
   expect(n).toContain('operating.md § One agent per item or source')
-  const KS = ['tell-owner', 'loop-in', 'personal-work', 'agent-scope', 'typo-guess', 'task-each', 'memory-first', 'proto-quiet', 'pane-width', 'stalled-polish', 'deck-pdf', 'learning-first', 'gtm-count']
+  const KS = ['loop-in', 'personal-work', 'agent-scope', 'typo-guess', 'task-each', 'memory-first', 'pane-width', 'learning-first']
   for (const k of KS) {
     const s = say({ check: k as never, quote: 'q', detail: 'format' })
     expect(s).toMatch(/\brule\b/)
@@ -235,7 +178,7 @@ test('turn habit checks run inside checkTurn and every note names its rule with 
 test('a turn started by an agent message has no prompt of Robin\'s', () => {
   const t = T('A) paste\nB) rewrite\n\nWhich?', { prompt: 'Another Claude session sent a message: send it to her' })
   expect(checkHabits(t)).toEqual([])
-  expect(checkTurn({ ...t, permissions: 0 }).map(h => h.check)).not.toContain('reask')
+  expect(checkTurn({ ...t }).map(h => h.check)).not.toContain('reask')
 })
 
 test('read-order: one table, one note per row naming its rule', () => {

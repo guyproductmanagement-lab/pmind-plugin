@@ -5,7 +5,6 @@ import { checkRule, hintOnce } from './shared/brain-config'
 import { fire, type FireAnswer } from './shared/fires'
 import { prime } from './data'
 import { gatePermissionRequest, gatePermissionRequestCatch, recordGateAsk, sheetsPromptSubmit, sheetsPromptSubmitCatch, sheetsToolCall, sheetsToolCallCatch } from './decide'
-import { permissionAnnounce } from './permission-log'
 // rule-locks: the lock table, open-guards and the hard blocks
 import { lockPreToolUse, lockPreToolUseCatch } from './rule-locks/register'
 import { agentTypeDeny, hardBlocksPreToolUse, hardBlocksPreToolUseCatch } from './rule-locks/hard-blocks'
@@ -127,13 +126,12 @@ export const register: Register = on => {
   on('classic.UserPromptSubmit', async ($, e, next) => {
     const p = await prime($)
     if (p.data === undefined) return next(e)
-    const r = await chain(e, next, [
+    return chain(e, next, [
       { run: (x, n) => openGuardsPromptSubmit($, x, n), onError: (x, n) => openGuardsPromptSubmitCatch($, x, n) },
       { run: (x, n) => buildPromptSubmit($, x, n), onError: (x, n) => buildPromptSubmitCatch($, x, n) },
       { run: (x, n) => sheetsPromptSubmit($, x, n), onError: (x, n) => sheetsPromptSubmitCatch($, x, n) },
       { run: (x, n) => sendPromptSubmit($, x, n) as never, onError: (x, n) => n(x) },
     ])
-    return permissionAnnounce($, e as never, r as never) as never
   }).catch(($, e, next) => next(e))
 
   // Each link keeps its own tool_name matcher.

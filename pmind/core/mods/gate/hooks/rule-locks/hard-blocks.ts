@@ -1,5 +1,6 @@
 import type { CatchHandler, EngineInterface, HookOf } from 'claude-code'
 import { strings } from '../shared/brain-config'
+import { escapeRx as esc } from '../shared/checks'
 import { under } from '../shared/shell'
 import { toBash } from './powershell'
 import { brainName, brainRoots, config, machineDeny, machineOf, owner, pushLocked, ruleNote, stagingRoots, engReadOnly, type Machine } from '../data'
@@ -73,7 +74,7 @@ export function gitShared(command: string, x: Pick<Ctx, 'cwd' | 'home'>): string
   if (!roots.length) return undefined
   const names = [...new Set([brainName(), ...roots.map(r => r.split('/').pop() ?? '')].filter(Boolean))]
   const text = new RegExp(String.raw`(${names.map(esc).join('|')})(?![\w.-])`, 'i')
-  return eachIn(command, { ...x, engRoots: [], awsProfile: undefined, read: async () => '', exists: async () => false } as Ctx, (w, dir) => {
+  return eachIn(command, { ...x, engRoots: [], read: async () => '', exists: async () => false } as Ctx, (w, dir) => {
     if ((w[0] ?? '').replace(/^.*[\\/]/, '').toLowerCase().replace(/\.exe$/, '') !== 'git') return undefined
     const g = gitAt(w.slice(1), dir, x.home)
     const what = gitDiscard(g.sub, g.rest)
@@ -83,7 +84,6 @@ export function gitShared(command: string, x: Pick<Ctx, 'cwd' | 'home'>): string
   })
 }
 
-const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /** The code repos a fix agent's prompt may name: their paths and folder names. */
 function codeRepoNamed(prompt: string, home: string): string | undefined {

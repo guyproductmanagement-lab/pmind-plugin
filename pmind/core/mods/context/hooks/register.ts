@@ -3,16 +3,16 @@ import { checkRule, hintIfMissing, loadConfig, norm, relToBrain, section, type L
 import { fire, type FireAnswer } from './shared/fires'
 import { isCorrection, isOwnerPrompt } from './shared/correction'
 import { chain } from './shared/combine'
-import { isMultiPart } from './multi-part'
+import { isMultiPartWork } from './multi-part'
 import { bodyOf, folderNote, forget, globBase, loadRules, loopOf, matches, note, reserve, rulesRootsOf, touchedPath, type Rule } from './loader'
 import { DEFAULT_TYPE, enqueue, dequeue, foldersNamed, rulesIn, take, type Queued } from './agents'
 import { FAN_OUT_TOOLS, countCall, hasPending, launched, resetSolo, settings, takePending } from './solo'
 import { gatePickerContext } from './gates'
-import { brainCommits, brainPull, commitsContext, recurring, recurringContext, skipPatterns, startupOwnsPull } from './start'
+import { publishPreToolUse } from './publish'
 import {
   AGENT_LINES_FRAME,
   CHECK,
-  MID_TASK_ASK,
+  midTaskAsk,
   MOD,
   changedUnderMe,
   correctionCheck,
@@ -26,10 +26,11 @@ import {
 //   classic.SubagentStart  agent lines and the named folders
 //   classic.UserPromptSubmit  fan-out gate on a multi-part ask, correction check, mid-task note,
 //                        the gate picker, reply examples
-//   classic.SessionStart the gate picker (gates.ts), the brain pull (fast-forward only; left to
-//                        core/scripts/startup.py at the brain root, see start.ts), top recurring
-//                        rules, the brain's commits since yesterday
-// Never blocks, except solo-watch's one deny at twice the threshold when fanOut.block is on.
+//   classic.PreToolUse   the publish check (publish.ts): asks on a first publish or a sharing change
+//   classic.SessionStart the gate picker (gates.ts). The brain pull, top recurring rules and the
+//                        brain's commits are core/scripts/startup.py's, the brain's SessionStart hook
+// Never blocks, except solo-watch's one deny at twice the threshold when fanOut.block is on, and
+// the publish check's ask (or deny, when its checks.json row says block).
 // Every value comes from brain.config.json; every note logs one fire naming checks.<id>.rule.
 
 export { CHECK, MOD }
@@ -50,6 +51,9 @@ function log($: Any$, l: Loaded, check: string, answer: FireAnswer, detail?: str
 
 const cfg = (l: Loaded) => l.config as Record<string, unknown>
 
+/** A prompt note the owner turned off: config checks.<id>.off is true. */
+export const checkOff = (config: Record<string, unknown>, id: string): boolean => section(section(config, 'checks'), id).off === true
+
 const stringAt = (config: Record<string, unknown>, key: string): string | undefined => {
   const v = config[key]
   return typeof v === 'string' && v.trim() !== '' ? v.trim().replace(/\\/g, '/').replace(/^\.\//, '') : undefined
@@ -68,6 +72,13 @@ function rulesOf($: Any$, l: Loaded): Promise<Rule[]> {
   return loadRules($, l.brainRoot, rulesRootsOf(cfg(l)))
 }
 
+// Claude Code loads .claude/rules/ by itself in a session whose folder is the brain root, so the
+// loader leaves that root out there. In the home folder, a brain subfolder or any other folder
+// nothing else loads it, so the loader keeps it.
+export const NATIVE_ROOT = '.claude/rules'
+const folderOf = (p: string | null | undefined) => (p ?? '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+export const nativeLoads = (l: Pick<Loaded, 'cwd' | 'brainRoot'>): boolean => folderOf(l.cwd) !== '' && folderOf(l.cwd) === folderOf(l.brainRoot)
+
 // ---------------------------------------------------------------------------
 // tool.call links
 
@@ -85,7 +96,8 @@ function relOf(call: Record<string, unknown>, l: Loaded): string | undefined {
 
 async function loaderAdds($: Any$, l: Loaded, call: Record<string, unknown>, rel: string): Promise<string[]> {
   const dirTool = call.tool === 'Grep' || call.tool === 'Glob'
-  const hit = (await rulesOf($, l)).filter(r => matches(r, rel) || (dirTool && matches(r, `${rel}/x.md`)))
+  const skipNative = nativeLoads(l)
+  const hit = (await rulesOf($, l)).filter(r => !(skipNative && r.root === NATIVE_ROOT) && (matches(r, rel) || (dirTool && matches(r, `${rel}/x.md`))))
   if (!hit.length) return []
   const fresh = await reserve($, loopOf(call.agentId), hit)
   for (const r of fresh) await log($, l, CHECK.loader, 'allow', r.path)
@@ -187,16 +199,17 @@ export async function promptSubmit($: Any$, e: any, next: any) {
   if (!l || !acts(l)) return r
   const c = cfg(l)
   const add: string[] = []
-  if (isMultiPart(e.prompt ?? '')) {
-    add.push(fanOutGate((section(c, 'owner').name as string | undefined) || undefined, checkRule(c, CHECK.fanOut)))
+  if (!checkOff(c, CHECK.fanOut) && isMultiPartWork(e.prompt ?? '')) {
+    const limit = section(c, 'fanOut').limit
+    add.push(fanOutGate(checkRule(c, CHECK.fanOut), typeof limit === 'string' ? limit : undefined))
     await log($, l, CHECK.fanOut, 'warn')
   }
-  if (isCorrection(e.prompt)) {
+  if (!checkOff(c, CHECK.correction) && isCorrection(e.prompt)) {
     add.push(correctionCheck(stringAt(c, 'rulesIndex')))
     await log($, l, CHECK.correction, 'warn')
   }
-  if (await agentsRunning($)) {
-    add.push(MID_TASK_ASK)
+  if (!checkOff(c, CHECK.midTask) && (await agentsRunning($))) {
+    add.push(midTaskAsk(section(c, 'autonomy').newIdea))
     await log($, l, CHECK.midTask, 'warn')
   }
   await addGate($, l, add)
@@ -221,28 +234,6 @@ export async function sessionStart($: Any$, e: any, next: any) {
   const add: string[] = []
   // The gate picker is the main thread's: a subagent never gets it.
   if (e?.agent_id === undefined) await addGate($, l, add)
-  // The brain pull first, so the commit list below holds what it brought. At the brain root the
-  // brain's own startup hook pulls; the mod does not fetch a second time.
-  const pulled = (await startupOwnsPull($, l.brainRoot, l.cwd)) ? undefined : await brainPull($, l.brainRoot)
-  if (pulled) {
-    add.push(pulled)
-    await log($, l, CHECK.brainPull, pulled.startsWith('brain pulled') ? 'allow' : 'warn', pulled)
-  }
-  try {
-    const top = recurringContext(recurring(await rulesOf($, l)))
-    if (top) {
-      add.push(top)
-      await log($, l, CHECK.recurring, 'allow')
-    }
-  } catch {
-    // nothing added
-  }
-  const out = await brainCommits($, l.brainRoot)
-  const commits = out === undefined ? undefined : commitsContext(out, skipPatterns(cfg(l)), checkRule(cfg(l), CHECK.commits))
-  if (commits) {
-    add.push(commits)
-    await log($, l, CHECK.commits, 'allow')
-  }
   return add.length === 0 ? r : { ...r, additionalContext: [...(r.additionalContext ?? []), ...add] }
 }
 
@@ -308,6 +299,10 @@ export const register: Register = on => {
   ).catch(($, e, next) => next(e))
 
   on('classic.SessionStart', ($, e, next) => sessionStart($, e, next)).catch(($, e, next) => next(e))
+
+  // The publish check (publish.ts): a first publish or a sharing change asks, per the
+  // checks.json row artifact-publish. A failed check leaves the call to the permission settings.
+  on('classic.PreToolUse', ($, e, next) => publishPreToolUse($, e, next)).catch(($, e, next) => next(e))
 
   on('classic.SubagentStart', ($, e, next) => subagentStart($, e, next)).catch(($, e, next) => next(e))
 }

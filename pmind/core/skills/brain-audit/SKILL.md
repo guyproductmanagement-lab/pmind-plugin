@@ -38,7 +38,8 @@ Skip `self/` and anything PERSONAL.md marks private. A brain with a big folder o
    - Drop findings that break an owner ruling already logged in the last audit
 5. **Write the roll-up** `drafts/<date>-brain-audit/README.md` (shape below). Counts per slice, then the ranked lists
 6. **One batch of calls.** First settle, unasked, everything the owner's words or a canonical file settle.
-   - Then send every open call together, each as an owner call with your pick first (AGENTS.md § Output style):
+   - PERSONAL.md § Autonomy setting, the `Audit fixes:` row. `wait for my answers` (default, or no row): this step and step 7 as written. `fix as found`: fix every defect (broken, stale, duplicate) in this run with step 7's fix agents, list what changed, and ask only the calls AGENTS.md § Ask vs act keeps for the owner
+   - Then send every open call together, each as an owner call in the form PERSONAL.md § Replies sets (AGENTS.md § Output style):
      - Archive lists by size, one call per group, not per file
      - Contradictions with no later owner word: which side wins
      - Anything touching `knowledge/strategy.md`, `team.md`, deletions or archiving a feature (AGENTS.md § Ask vs act)
@@ -69,7 +70,7 @@ Skip `self/` and anything PERSONAL.md marks private. A brain with a big folder o
 ## Slice brief
 
 ```text
-You are a subagent. Do not load the brain AGENTS.md or INDEX.md. Em dashes per PERSONAL.md § Writing taste. Read only; write only your slice file. In the repo never stash, checkout, restore or reset.
+You are a subagent. Do not load the brain AGENTS.md or INDEX.md. Em dashes per PERSONAL.md § Writing taste. Read only; write only your slice file. In the repo never stash, checkout, restore, reset or clean.
 
 Audit slice <letter> <name> of the brain at <path>, commit <sha>. Files: <folders from the table>.
 Owner rulings to respect: <paste from the last audit's Owner's calls>.
@@ -77,9 +78,10 @@ Last audit's findings for this slice: <paste>. Mark each fixed, not moved or rev
 
 Find, quoting file and line for each:
 a. Contradictions: two files, or two lines, that cannot both be true. Say which has the later dated source.
-b. Stale: dates, counts, owners, statuses or links that newer files contradict
+b. Stale: dates, counts, owners, statuses or links that newer files contradict. A number that moved between two dated files is not a contradiction: name the latest and mark the earlier superseded
 c. Broken: dead links, scripts or hooks that fail, steps that point at missing files
-d. Done or unread: files with no inbound link and no read in 60 days, closed threads, superseded drafts
+d. Done or unused: files with no inbound link and no commit in 60 days, closed threads, superseded drafts
+   Dormant: a rule about a project, metric or pipeline the owner no longer works on, even with no line saying it ended; it archives next to the work it serves
 e. Duplicates: the same rule or fact in two places, worded differently
 f. Only-home facts: a number, date or owner quote that lives only in a draft or a file you would archive
 
@@ -88,12 +90,13 @@ Output, to <work folder>/<letter>-<name>.md:
 - One table, worst first, at most 40 rows: path | action (keep, merge, archive, remove, fix) | evidence (quote or git log line) | risk if wrong
 - remove only for generated output
 - Then a "Since last audit" list: fixed, not moved, reversed
+- Slices with rules (A, B): then a "Could be a check" list: each prose rule a pattern row could enforce (company/checks.json, core/scripts/checks/SCHEMA.md), with the pattern
 ```
 
 ## Fix brief
 
 ```text
-You are a subagent. Do not load the brain AGENTS.md or INDEX.md. Em dashes per PERSONAL.md § Writing taste. Never stash, checkout, restore or reset. No commits; the main session commits.
+You are a subagent. Do not load the brain AGENTS.md or INDEX.md. Em dashes per PERSONAL.md § Writing taste. Never stash, checkout, restore, reset or clean. No commits; the main session commits.
 
 Apply these approved rows from slice <letter>, and only these: <paste rows plus the owner's answer for each>.
 - fix: correct the line from the cited source. Owner or teammate text: leave it; list it.
@@ -121,12 +124,14 @@ Counts (archive / fix / contradictions / promote): A ... · B ... · C ... · D 
 ## Done
 ```
 
-## Known problems
+## What went wrong before, and the fix
 
-- Agents paraphrase quotes. Step 4 re-reads every quoted line.
-- An archive list ruled "keep" can get archived later under an unrelated commit. Check the last audit's keeps with `git log --diff-filter=R`.
-- An archive list left "not moved" across audits: ask the owner once whether to drop it
-- An archive move breaks inbound links. The fix brief repoints them; step 8 greps for the old path.
+| Problem | Fix |
+| --- | --- |
+| Agents paraphrased quotes | Step 4 re-reads every quoted line |
+| An archive list ruled "keep" got archived later under an unrelated commit | Check the last audit's keeps with `git log --diff-filter=R` |
+| An archive list stayed "not moved" across audits | Ask the owner once whether to drop it |
+| An archive move broke inbound links | The fix brief repoints them; step 8 greps for the old path |
 
 ## Learn and improve
 

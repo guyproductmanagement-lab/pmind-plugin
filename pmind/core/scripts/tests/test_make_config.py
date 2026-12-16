@@ -59,6 +59,7 @@ PERSONAL = """# Personal config
 - Bare lines: no
 - Bullet periods: drop
 - Emoji: allowed
+- De-slop: on ask
 - PRD headers: ALL CAPS
 - Words I never use: synergy, "circle back", deep dive
 - Bullet marker in the ticket tool: `-`
@@ -135,7 +136,7 @@ class MakeConfigTest(unittest.TestCase):
         self.assertEqual(c["writeGates"]["deny"], ["mcp__claude_ai_Notion__", "mcp__notion__"], "both Notion routes")
         self.assertEqual(c["writing"], {"emDashes": "zero", "bareLines": False, "bulletPeriods": "drop", "bulletCeiling": 18,
                                         "floorPercent": 25, "emoji": "allowed", "exclamation": "allowed", "prdHeaders": "all caps",
-                                        "neverWords": ["synergy", "circle back", "deep dive"]})
+                                        "neverWords": ["synergy", "circle back", "deep dive"], "deslop": "on ask"})
         self.assertEqual(c["index"], {"maxBytes": 12 * 1024, "maxLines": 120})
         self.assertEqual(c["draftsDir"], "drafts")
         self.assertEqual(c["receiptsDir"], "~/.claude/deslop-receipts")
@@ -222,8 +223,8 @@ class MakeConfigTest(unittest.TestCase):
 
     def test_fan_out_defaults(self):
         c = make_config.build(brain(self.tmp / "b"))
-        self.assertEqual(c["fanOut"], {"threshold": 8, "block": True})
-        self.assertEqual(make_config.build(template_brain(self.tmp / "t"))["fanOut"], {"threshold": 8, "block": True})
+        self.assertEqual(c["fanOut"], {"threshold": 8, "block": False})
+        self.assertEqual(make_config.build(template_brain(self.tmp / "t"))["fanOut"], {"threshold": 8, "block": False})
 
     def test_ticket_defaults_marker_wins_over_personal(self):
         company = COMPANY + "\n## Ticket defaults\n\n- Bullet marker: *\n- Priority on new tickets: none\n"
@@ -366,6 +367,15 @@ class MakeConfigTest(unittest.TestCase):
             self.assertEqual(make_config.choice(raw, "emDashes"), want, raw)
         self.assertEqual(make_config.choice("as in the template", "prdHeaders"), "template")
         self.assertEqual(make_config.choice("Title Case", "prdHeaders"), "title case")
+        self.assertEqual(d["deslop"], "always")
+        self.assertEqual(make_config.choice("on ask", "deslop"), "on ask")
+        self.assertEqual(make_config.choice("on ask. Run /deslop only when I ask", "deslop"), "on ask",
+                         "a full stop after the choice still reads as the choice")
+        self.assertEqual(make_config.choice("zero (Pat, 2026-01-02: \"none\"); never", "emDashes"), "zero")
+        self.assertEqual(make_config.choice("always-ish", "deslop"), "always")
+        self.assertEqual(make_config.choice("dropped", "bulletPeriods"), "keep", "a longer word is not the choice")
+        self.assertEqual(make_config.choice("drop.", "bulletPeriods"), "drop")
+        self.assertEqual(make_config.choice("<always / on ask>", "deslop"), "always")
 
     def test_parsers(self):
         self.assertTrue(make_config.is_unset("<x>"))
@@ -415,7 +425,7 @@ LAYERED_COMPANY = COMPANY + r"""
 
 | Id | File | Repo | Written by | Hand edit |
 | --- | --- | --- | --- | --- |
-| done-log | `knowledge/org/done-log.md` | `brain` | `core/scripts/build-done-log.py` | deny |
+| done-log | `knowledge/org/done-log.md` | `brain` | `core/scripts/write-log.py` | deny |
 | <id> | <file> | <repo> | <script> | <deny / warn> |
 
 ## Locks
@@ -563,7 +573,7 @@ class LayersTest(unittest.TestCase):
         c, _, _ = self.build(layered_brain(self.tmp / "b"))
         self.assertEqual(c["repos"], {"shared": ["D:/code/brain", "~/Projects/brain"], "readOnly": ["~/Projects/code"]})
         self.assertEqual(c["generatedFiles"], [{"id": "done-log", "file": "knowledge/org/done-log.md", "repo": "brain",
-                                                "by": "core/scripts/build-done-log.py", "action": "deny"}])
+                                                "by": "core/scripts/write-log.py", "action": "deny"}])
         self.assertEqual(c["private"], {"brain": ["self/"],
                                         "personalData": ["~/Private/Receipts", "E:/Filed/taxes-2025.pdf"],
                                         "personalDataWords": ["signal"]})
@@ -629,6 +639,17 @@ class LayersTest(unittest.TestCase):
         self.assertNotIn("dead", c["checks"], "archive/ folders are skipped")
         self.assertEqual(problems, [])
 
+    def test_a_comma_in_a_check_section_stays_in_it(self):
+        root = layered_brain(self.tmp / "b")
+        (root / "layers/company/rules/ingest.md").write_text(
+            "---\nchecks: [ingest-index § Ingest = index, then stop, ingest-ask]\n---\n\n"
+            "## Ingest = index, then stop\n\ntext\n", encoding="utf-8")
+        c, _, problems = self.build(root)
+        self.assertEqual(c["checks"]["ingest-index"], {"rule": "layers/company/rules/ingest.md § Ingest = index, then stop"})
+        self.assertEqual(c["checks"]["ingest-ask"], {"rule": "layers/company/rules/ingest.md"})
+        self.assertNotIn("then stop", c["checks"])
+        self.assertEqual(problems, [])
+
     def test_check_fails_on_a_check_with_no_rule_or_a_missing_section(self):
         root = layered_brain(self.tmp / "b")
         run("--brain", str(root), *LAYERED_ARGS)
@@ -687,7 +708,20 @@ class LayersTest(unittest.TestCase):
         self.assertEqual(c["agentColors"], {})
         self.assertEqual(c["browser"], {"macApp": ""})
         self.assertEqual(c["commits"], {"skip": []})
-        self.assertEqual(c["fanOut"], {"threshold": 8, "block": True}, "placeholders take the defaults")
+        self.assertEqual(c["replies"], {"callsPerQuestion": "all in one ask", "freeTextPointer": False})
+        self.assertEqual(make_config.reply_keys("- Calls per question: one at a time\n- Free-text pointer in questions: yes\n- Run costs in replies: hide\n"),
+                         {"callsPerQuestion": "one at a time", "freeTextPointer": True})
+        self.assertEqual(c["autonomy"], {"newIdea": "save and ask"})
+        self.assertEqual(c["deck"], {"slides": ""}, "the deck.md placeholder sets no slide count")
+        deck = self.tmp / "deck.md"
+        for value, want in (("4 to 5 (Pat, 2026-01-02)", "4-5"), ("4-5", "4-5"), ("6", "6"), ("none", ""),
+                           ("4 to 5.", "4-5"), ("5.", "5"), ("4\u20135", "4-5"), ("none.", ""), ("<e.g. 4 to 5 / none>", "")):
+            deck.write_text(f"## Deck look\n\n- Slide count for a meeting deck: {value}\n", encoding="utf-8")
+            self.assertEqual(make_config.deck_keys(deck), {"slides": want}, value)
+        self.assertEqual(make_config.autonomy_keys("Act and tell.\n\n- New idea mid-session: build\n"), {"newIdea": "build"})
+        self.assertEqual(make_config.autonomy_keys("Propose and wait.\n\n- New idea mid-session: build\n"), {"newIdea": "save and ask"},
+                         "build applies only under Act and tell")
+        self.assertEqual(c["fanOut"], {"threshold": 8, "block": False}, "placeholders take the defaults")
 
 
 LAYERED_COMPANY_SETTINGS = LAYERED_COMPANY + """
@@ -702,7 +736,8 @@ LAYERED_PERSONAL_SETTINGS = LAYERED_PERSONAL.replace(
     "- Denied agent types: untyped, `general-purpose`, `claude`, `worker-*` (from agent-types.ts)\n",
     "- Denied agent types: untyped, `general-purpose`, `claude`, `worker-*` (from agent-types.ts)\n"
     "- Fan-out threshold: 6 (from solo.ts)\n"
-    "- Fan-out deny at twice the threshold: no (from solo.ts)\n\n"
+    "- Fan-out deny at twice the threshold: no (from solo.ts)\n"
+    "- Fan-out limit: Keep total machine CPU under 90% (from machine.md)\n\n"
     "| Agent type | Color |\n| --- | --- |\n| audit | purple |\n| plugin:watch | brown |\n| <type> | <color / none> |\n",
 ) + r"""
 ## Browser
@@ -718,6 +753,7 @@ LAYERED_PERSONAL_SETTINGS = LAYERED_PERSONAL.replace(
 | Check | Setting | Value |
 | --- | --- | --- |
 | bullet-words | Patterns | `\bgrid (?:cell\|row)s?\b`, `\bledger\b` |
+| correction | Off | `yes` |
 """
 
 
@@ -742,7 +778,7 @@ class NewKeysTest(unittest.TestCase):
     def test_agent_colors_fan_out_browser_commits(self):
         c, problems = self.build(self.brain())
         self.assertEqual(c["agentColors"], {"audit": "purple", "plugin:watch": "brown"}, "type names kept as written")
-        self.assertEqual(c["fanOut"], {"threshold": 6, "block": False})
+        self.assertEqual(c["fanOut"], {"threshold": 6, "block": False, "limit": "Keep total machine CPU under 90%"})
         self.assertEqual(c["browser"], {"macApp": "Google Chrome"})
         self.assertEqual(c["commits"], {"skip": ["^autosave: snapshot", "^Weekly digest:"]})
         self.assertEqual(problems, [])
@@ -754,6 +790,7 @@ class NewKeysTest(unittest.TestCase):
             "patterns": [r"\bgrid (?:cell|row)s?\b", r"\bledger\b"]})
         self.assertTrue(re.search(c["checks"]["bullet-words"]["patterns"][0], "a grid cell"))
         self.assertEqual(c["checks"]["em-dash-home"], {"rule": "layers/company/CLAUDE.md § Writing"})
+        self.assertEqual(c["checks"]["correction"], {"off": True}, "Off needs no rule")
         self.assertEqual(problems, [])
 
     def test_check_settings_problems(self):

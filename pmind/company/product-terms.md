@@ -15,3 +15,11 @@ The real names of features, pages, columns and fields, as the product and its us
 | Do not say | Say |
 | --- | --- |
 | <word> | <word> |
+
+## Internal words
+
+<!-- Internal words, acronyms and meeting names a new reader would not know. -->
+
+| Term | Means | Source |
+| --- | --- | --- |
+| <term> | <plain meaning> | <who uses it, link> |

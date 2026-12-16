@@ -1,7 +1,7 @@
 // The loader's two cases and the fixture per rules folder, on examples/acme-notes/ (the engine's
 // made-up brain), under plain `node`. The selftest `loader` row runs it.
 //
-//   node mods/context/tests/acme.mjs [--scratch <dir>]
+//   node core/mods/context/tests/acme.mjs [--scratch <dir>]
 //
 // The brain is a temp copy of examples/acme-notes/ plus the rules folders in tests/fixtures/rules/
 // (acme keeps no rules of its own), so the example folder is never written. HOME and USERPROFILE
@@ -94,4 +94,4 @@ const b = brain('acme')
 for (const [name, ok, detail] of results) console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? `: ${detail}` : ''}`)
 const failed = results.filter(r => !r[1]).length
 console.log(failed ? `loader: ${failed} of ${results.length} cases failed` : `loader: ${results.length} cases pass on acme`)
-process.exit(failed ? 1 : 0)
+process.exitCode = failed ? 1 : 0

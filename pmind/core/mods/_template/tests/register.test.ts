@@ -40,13 +40,13 @@ function engine(on: On, config: Record<string, unknown> | null) {
 const write = (content: string) => ({ tool: 'Write', file_path: `${BRAIN}/notes/a.md`, content }) as any
 const config = { brainRoot: '.', checks: { [CHECK]: { rule: RULE, words: ['forbidden'] } } }
 
-test('a Write holding a configured word is denied, names its rule, and logs one fire', async ($, on) => {
+test('a Write holding a configured word is denied, names its rule, and logs one fire in <brain>/.pm-brain/mod-fires', async ($, on) => {
   const w = engine(on, config)
   const r = await $.tool.call(write('this is Forbidden text'))
   expect(r.isError).toBe(true)
   expect(r.text).toContain(denyText('forbidden', RULE))
   expect(w.ran()).toBe(0)
-  const log = w.files[`${TEMP}/.claude/mod-fires/2026-11.jsonl`]!.trim().split('\n').map(l => JSON.parse(l))
+  const log = w.files[`${BRAIN}/.pm-brain/mod-fires/2026-11.jsonl`]!.trim().split('\n').map(l => JSON.parse(l))
   expect(log).toHaveLength(1)
   expect(log[0]).toMatchObject({ mod: MOD, check: CHECK, answer: 'block', rule: RULE, platform: 'linux' })
 })

@@ -9,7 +9,9 @@ Step 8 of the task loop (AGENTS.md § Task loop) closes differently for each typ
 - A point with no obvious home: [`unclear-items.md`](./unclear-items.md)
 - Actions, due dates, IDs and numbers: [`dates-and-ids.md`](./dates-and-ids.md)
 - Hold the new input against items that are still open: [`open-items.md`](./open-items.md)
-- Close with 2 to 4 bullets: files made or changed, what stays open, what the owner has to judge
+- A call that narrows a project keeps the narrowed part in that project. Moving work to another project, or splitting it in two, needs the owner's own words, never one transcript line.
+- Done when the material is saved, reliability-tagged if a transcript, and reachable from INDEX.md
+- Close with one bullet each: files made or changed, what stays open, what the owner has to judge
 
 ## Type B: think it through
 

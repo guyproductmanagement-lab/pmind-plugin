@@ -19,4 +19,4 @@ Estimate:
 - Acceptance criteria: from the PRD's Success criteria and the What line; nothing the PRD does not say
 - PRD line: the exact line; a change to the PRD then shows which issue moves
 - Estimate: blank; the team fills it
-- Checks: the issue carries its PRD's stress pass and gets no run of its own; `/deslop` and `core/scripts/ship.py --kind ticket` check its text. A line the PRD does not hold sends the PRD back to `stress`
+- Checks: the issue carries its PRD's stress pass and gets no run of its own; `/deslop` (when PERSONAL.md § Writing taste sets De-slop to always; on ask, only when the owner asks) and `core/scripts/ship.py --kind ticket` check its text. A line the PRD does not hold sends the PRD back to `stress`

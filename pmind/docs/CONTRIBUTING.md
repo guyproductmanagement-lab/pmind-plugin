@@ -12,14 +12,14 @@ This repo is generic: it is what every new brain is cloned from. Anything compan
 
 ## Where things go
 
-- A new skill: `core/skills/<name>/` with `SKILL.md`, `lessons.md`, a "Not for:" clause, and `tests/` with a copy of `test_skill.py` plus its own `expect.json`
+- A new skill: `core/skills/<name>/` with `SKILL.md`, a "Not for:" clause, and `tests/expect.json` (no `lessons.md`: the first lesson creates it). A skill is a playbook: numbered steps built from real commands and files. A summary of principles is not a skill.
 - A new mod: `core/mods/<name>/` with `.claude-plugin/plugin.json` and `.claude-plugin/icon.png` (a 512x512 PNG; every mod has one, though strict validate passes without it), tests, and a row in [`.claude-plugin/marketplace.json`](../.claude-plugin/marketplace.json)
-- A new template: `core/templates/` plus a row in [`core/templates/INDEX.md`](../core/templates/INDEX.md) and a row in the templates table in [the overview](how-it-works.md) § Outputs
+- A new template: `core/templates/` plus a row in [`core/templates/INDEX.md`](../core/templates/INDEX.md)
 - A rule: one line in `AGENTS.md`, longer text in `core/rules/`
 
 ## Skill tests
 
-`core/skills/<name>/tests/test_skill.py` is the same file in every skill; keep the copies identical. What a skill must hold (sections, extra files, write targets) goes in its `expect.json`. A gap you cannot fix in the same change goes under `known_gaps` with the exact problem line; the test fails once it is fixed, so remove it then.
+One shared test, `core/skills/_tests/test_skill.py`, runs once per skill (`py -3 core/skills/_tests/test_skill.py <name>`). What a skill must hold (sections, extra files, write targets) goes in its `expect.json`. A gap you cannot fix in the same change goes under `known_gaps` with the exact problem line; the test fails once it is fixed, so remove it then.
 
 ## Licensing
 

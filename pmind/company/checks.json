@@ -349,7 +349,7 @@
       },
       "match": "pattern",
       "patterns": [
-        ", (?:and|so|which|because) "
+        "^[^,]*, (?:and|so|which|because) "
       ],
       "scope": "bullets",
       "message": "a bullet joined by \"{match}\": two facts, two bullets",
@@ -431,6 +431,11 @@
       },
       "match": "code",
       "in": "core/mods/reply-check",
+      "unlessConfig": {
+        "writing.deslop": [
+          "on ask"
+        ]
+      },
       "message": "draft text shown or offered for a yes with no ship.py receipt for its current bytes: run /deslop and core/scripts/ship.py first",
       "rule": "AGENTS.md § De-slop, the banlist",
       "source": "AGENTS.md § De-slop, the banlist: anything that leaves the chat gets the full pass, /deslop; core/mods/reply-check hooks/reply.ts findDraftReceipt"
@@ -456,6 +461,20 @@
       "message": "brain markdown cited by line number: cite the file and section",
       "rule": "AGENTS.md § Lookup asks",
       "source": "AGENTS.md § Lookup asks: point to the source line, file plus section, never a line number; core/mods/reply-check hooks/reply.ts findLineCites"
+    },
+    {
+      "id": "artifact-publish",
+      "tiers": {
+        "send": "ask"
+      },
+      "match": "code",
+      "in": "core/mods/context",
+      "params": {
+        "republish": false
+      },
+      "message": "a first publish or a sharing change of a page outside the chat",
+      "rule": "AGENTS.md § Ask vs act",
+      "source": "AGENTS.md § Ask vs act: ask the owner first before any externally visible commitment; core/mods/context hooks/publish.ts with core/mods/shared/artifacts.ts publishKind. A republish to a page that exists passes; params.republish true asks on it too"
     }
   ]
 }

@@ -39,8 +39,8 @@ def vtuple(v):
 
 
 def changelog_since(engine, version):
-    f = next((p for p in (engine / "docs" / "CHANGELOG.md", engine / "CHANGELOG.md") if p.is_file()), None)
-    if f is None:
+    f = engine / "docs" / "CHANGELOG.md"
+    if not f.is_file():
         return []
     out, keep = [], False
     for line in f.read_text("utf-8").splitlines():
@@ -75,38 +75,11 @@ def learns(rel):
     return len(parts) == 4 and parts[:2] == ["core", "skills"] and parts[3] == "SKILL.md"
 
 
-# The engine folders that moved from the root into core/ (CHANGELOG: Move the engine folders into core/).
-MOVED = ("scripts", "skills", "rules", "mods", "installer", "templates", "evals")
-
-
-def layout_moves(brain, engine):
-    """The old root folders this brain still has where the engine now keeps core/<folder>."""
-    return [d for d in MOVED if (engine / "core" / d).is_dir() and (brain / d).is_dir()
-            and not (brain / "core" / d).exists()]
-
-
-def moved_rel(rel, moves):
-    """A record path under an old root folder, as it reads after the move into core/."""
-    top = rel.split("/", 1)[0]
-    return f"core/{rel}" if top in moves else rel
-
-
-def old_place(brain, moves):
-    """Where a core/<folder> path sits in this brain before its move: the old root folder."""
-    def at(rel):
-        parts = rel.split("/", 2)
-        if len(parts) > 2 and parts[0] == "core" and parts[1] in moves:
-            return brain / parts[1] / parts[2]
-        return brain / rel
-    return at
-
-
 def takes_theirs(rel, theirs):
     return rel in theirs or ("all" in theirs and not learns(rel))
 
 
-def plan(brain, engine, manifest, state, theirs, merged, at=None):
-    at = at or (lambda rel: brain / rel)
+def plan(brain, engine, manifest, state, theirs, merged):
     files = lib.engine_files(engine, manifest)
     base = dict(state.get("files", {})) if state else {}
     seeds = dict(state.get("seeds", {})) if state else {}
@@ -115,8 +88,8 @@ def plan(brain, engine, manifest, state, theirs, merged, at=None):
             base.setdefault(rel, was)
     acts = []  # (action, rel, note)
     for rel in files:
-        src, dst = engine / rel, at(rel)
-        new = lib.digest(src)
+        dst = brain / rel
+        new = lib.digest(engine / rel)
         if dst.is_symlink():
             acts.append(("keep", rel, "a symlink in the brain; never written through"))
             continue
@@ -158,7 +131,7 @@ def plan(brain, engine, manifest, state, theirs, merged, at=None):
     for rel, was in base.items():
         if rel in listed or lib.is_owner_owned(rel, manifest):
             continue
-        dst = at(rel)
+        dst = brain / rel
         if not dst.is_file():
             acts.append(("forget", rel, None))
         elif lib.digest(dst) == was:
@@ -194,13 +167,12 @@ def main(argv):
                    help="take the engine copy of this conflict; 'all' for every conflict")
     p.add_argument("--merged", action="append", default=[], metavar="PATH",
                    help="you merged this conflict by hand; record the engine copy as its base")
-    p.add_argument("--no-diff", action="store_true", help="list the plan without the diffs")
     args = p.parse_args(argv)
 
     brain = pathlib.Path(args.brain).expanduser().resolve()
     engine = pathlib.Path(args.engine).expanduser().resolve()
     if not lib.is_brain(brain):
-        print(f"upgrade: {brain} is not a brain (no AGENTS.md or CLAUDE.md, and company/COMPANY.md)", file=sys.stderr)
+        print(f"upgrade: {brain} is not a brain (no AGENTS.md and company/COMPANY.md)", file=sys.stderr)
         return 2
     if brain == engine:
         print("upgrade: brain and engine are the same folder", file=sys.stderr)
@@ -213,7 +185,7 @@ def main(argv):
     print(f"upgrade: {brain}")
     print(f"  engine {old_v or '(unknown)'} -> {new_v or '(no VERSION)'} from {engine}")
     if state is None:
-        print("  No .pm-brain/install.json: this brain predates install records, so every engine file that")
+        print("  No .pm-brain/install.json (the deploy had no Python to write it), so every engine file that")
         print("  differs shows as a conflict. Read the diffs, then take them with --theirs all or one by one.")
         print("  --theirs all leaves each core/skills/<name>/SKILL.md conflict alone: it may hold learned steps.")
     if git_dirty(brain):
@@ -224,24 +196,14 @@ def main(argv):
         for line in notes:
             print("  " + line)
 
-    moves = layout_moves(brain, engine)
-    if moves:
-        print("\n== Move into core/" + (" (dry run, nothing moved)" if args.dry_run else ""))
-        for d in moves:
-            print(f"  move      {d}/ -> core/{d}/  (your files in it, lessons.md too, move along)")
-        for key in ("files", "seeds"):
-            if state and key in state:
-                state[key] = {moved_rel(r, moves): v for r, v in state[key].items()}
-    at = old_place(brain, moves)  # the plan reads each file where it is now; the move comes after the yes
-
-    acts = plan(brain, engine, manifest, state, theirs, merged, at)
+    acts = plan(brain, engine, manifest, state, theirs, merged)
     shown = [a for a in acts if a[0] in LABEL]
     print("\n== Plan" + (" (dry run, nothing written)" if args.dry_run else ""))
     if not shown:
         print("  nothing to do: every engine-owned file matches the engine")
     for act, rel, note in shown:
         print(f"  {LABEL[act]:<9} {rel}" + (f"  ({note})" if note else ""))
-        if not args.no_diff and act in ("update", "conflict", "remove", "owner", "orphan"):
+        if act in ("update", "conflict", "remove", "owner", "orphan"):
             show_diff(brain / rel, engine / rel if act != "remove" else None, rel)
     counts = {}
     for act, _, _ in acts:
@@ -253,7 +215,7 @@ def main(argv):
     side = [a for a in acts if a[0] in ("conflict", "owner")]
     if args.dry_run:
         return 0
-    if (writes or side or merged or moves) and not args.yes:
+    if (writes or side or merged) and not args.yes:
         if not sys.stdin.isatty():
             print("upgrade: not applied. Re-run with --yes to apply, or --dry-run to only look.")
             return 1
@@ -264,12 +226,6 @@ def main(argv):
         if got not in ("y", "yes"):
             print("upgrade: nothing written.")
             return 0
-
-    if moves:
-        (brain / "core").mkdir(exist_ok=True)
-        for d in moves:
-            shutil.move(str(brain / d), str(brain / "core" / d))
-        print(f"upgrade: moved {', '.join(d + '/' for d in moves)} into core/")
 
     stamp = lib.now_stamp()
     backup = brain / lib.STATE_DIR / "backups" / stamp

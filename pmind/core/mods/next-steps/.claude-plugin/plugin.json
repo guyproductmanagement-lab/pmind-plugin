@@ -1,7 +1,7 @@
 {
   "name": "next-steps",
-  "version": "0.1.0",
-  "description": "After each turn, suggests up to three next prompts above the input. Press 1, 2 or 3 to put one in the prompt box as a draft you can edit, 4 for all of them at once, 0 to dismiss.",
+  "version": "0.1.2",
+  "description": "After each turn, suggests up to three next prompts above the input.",
   "author": {
     "name": "Thariq Shihipar"
   },

@@ -147,15 +147,8 @@ export const FIXTURE: BrainConfig = {
       "id": "done-log",
       "file": "knowledge/org/done-log.md",
       "repo": "team-brain",
-      "by": "scripts/build-done-log.py",
+      "by": "core/scripts/build-done-log.py",
       "action": "deny"
-    },
-    {
-      "id": "hub-index",
-      "file": "gallery/index.html",
-      "repo": "acme-site",
-      "by": "make-gallery.py",
-      "action": "warn"
     }
   ],
   "locks": [
@@ -176,7 +169,7 @@ export const FIXTURE: BrainConfig = {
     {
       "id": "artifact-publish",
       "code": true,
-      "tool": "^Artifact$",
+      "tool": "^(Artifact|mcp__.+artifacts__(publish_version|publish_files|create_from_type))$",
       "answer": "ask",
       "rule": "CLAUDE § Never store or send",
       "quote": "Ask the PM before (in every mode): ... making externally visible commitments"
@@ -447,14 +440,6 @@ export const FIXTURE: BrainConfig = {
       "quote": "Never edit the app repo unless Robin confirms three separate times. Never run a migration by hand, and never touch prod or the billing service config."
     },
     {
-      "id": "prod-aws",
-      "code": true,
-      "tool": "^Bash$",
-      "answer": "deny",
-      "rule": "rules/general/code-repos.md",
-      "quote": "Never edit the app repo unless Robin confirms three separate times. Never run a migration by hand, and never touch prod or the billing service config."
-    },
-    {
       "id": "prod-cluster",
       "code": true,
       "tool": "^Bash$",
@@ -549,14 +534,6 @@ export const FIXTURE: BrainConfig = {
       "quote": "Never propose deleting Robin's personal data during any cleanup, on any machine. Treat anything unlabelled as personal until they say otherwise."
     },
     {
-      "id": "cpu-priority-only",
-      "code": true,
-      "tool": "^Bash$",
-      "answer": "warn",
-      "rule": "rules/general/machine § CPU cap",
-      "quote": "A CPU limit has to hold the whole machine below 75 percent, every app included; a lower priority is not a limit."
-    },
-    {
       "id": "gist-create",
       "code": true,
       "tool": "^Bash$",
@@ -571,46 +548,6 @@ export const FIXTURE: BrainConfig = {
       "answer": "ask",
       "rule": "rules/general/git § Stage by name",
       "quote": "Check `git status` first; stage only the relevant files, never `git add -A` blindly."
-    },
-    {
-      "id": "hub-index-edit",
-      "code": true,
-      "tool": "^(Write|Edit|MultiEdit|NotebookEdit)$",
-      "answer": "warn",
-      "rule": "acme-site README § Gallery page",
-      "quote": "The gallery page is built by `make-gallery.py` from `pages.yaml`. Change `pages.yaml` and rebuild; never edit the gallery HTML."
-    },
-    {
-      "id": "hub-index-bash",
-      "code": true,
-      "tool": "^Bash$",
-      "answer": "warn",
-      "rule": "acme-site README § Gallery page",
-      "quote": "The gallery page is built by `make-gallery.py` from `pages.yaml`. Change `pages.yaml` and rebuild; never edit the gallery HTML."
-    },
-    {
-      "id": "hub-button-script",
-      "code": true,
-      "tool": "^Bash$",
-      "answer": "ask",
-      "rule": "acme-site README § Gallery page",
-      "quote": "Skip `stamp-nav.py` when adding one page: it rewrites the nav bar on every page in the repo."
-    },
-    {
-      "id": "hub-workflow-new",
-      "code": true,
-      "tool": "^(Write|Edit|MultiEdit)$",
-      "answer": "deny",
-      "rule": "acme-site README § Gallery page",
-      "quote": "The gallery rebuilds by hand only: no CI job for it, and no token with `workflow` scope."
-    },
-    {
-      "id": "hub-workflow-bash",
-      "code": true,
-      "tool": "^Bash$",
-      "answer": "ask",
-      "rule": "acme-site README § Gallery page",
-      "quote": "The gallery rebuilds by hand only: no CI job for it, and no token with `workflow` scope."
     },
     {
       "id": "gh-workflow-scope",
@@ -629,36 +566,12 @@ export const FIXTURE: BrainConfig = {
       "quote": "Never archive, uninstall or disable one of Robin's mods unless she names that mod. An audit may propose removing one; it stays until she says yes."
     },
     {
-      "id": "mod-sound",
-      "code": true,
-      "tool": "^(Write|Edit|MultiEdit)$",
-      "answer": "warn",
-      "rule": "knowledge/org/machine-setup § No task-done sounds",
-      "quote": "Never add a hook or mod that plays a sound or a terminal bell"
-    },
-    {
       "id": "npm-proxy",
       "code": true,
       "tool": "^Bash$",
       "answer": "warn",
       "rule": "rules/general/machine § Package installs",
       "quote": "Never send npm through a proxy (`--proxy=`, `--https-proxy`), not even to unstick an install."
-    },
-    {
-      "id": "psql-timeout",
-      "code": true,
-      "tool": "^Bash$",
-      "answer": "warn",
-      "rule": ".claude/agents/prod-pull § Splitting and timeouts",
-      "quote": "No statement_timeout and no wall-clock kill ... Strip any `set statement_timeout` line from a .sql at run time"
-    },
-    {
-      "id": "pull-batch-git",
-      "code": true,
-      "tool": "^Bash$",
-      "answer": "warn",
-      "rule": ".claude/agents/prod-pull § Splitting and timeouts",
-      "quote": "While a batch writes into the brain repo: no `git add`, commit or `pull --rebase --autostash` there."
     },
     {
       "id": "staging-write",
@@ -675,14 +588,6 @@ export const FIXTURE: BrainConfig = {
       "answer": "ask",
       "rule": "rules/general/code-handoff § No code handoff",
       "quote": "Hand off the PRD plus the published prototype. Never stage PR code or offer patches."
-    },
-    {
-      "id": "review-channel",
-      "code": true,
-      "tool": "^mcp__.+__slack_(send_message|schedule_message|create_conversation)$",
-      "answer": "deny",
-      "rule": "knowledge/org/project-lifecycle/README § Product post-launch review",
-      "quote": "Robin opens the channel herself; never create or post in it"
     }
   ],
   "testAccounts": [
@@ -789,18 +694,6 @@ export const FIXTURE: BrainConfig = {
       "prod",
       "billing-service"
     ],
-    "closedChannels": [
-      "launch-reviews"
-    ],
-    "hub": {
-      "addButton": "stamp-nav.py",
-      "source": "pages.yaml"
-    },
-    "pullBatch": [
-      "batch-pull.sh",
-      "run-queue.sh"
-    ],
-    "cpuCap": "the limit lives in limit-load.ps1; read it with limit-load.ps1 -Show",
     "data": {
       "sourceBreaks": [
         {
@@ -846,7 +739,6 @@ export const FIXTURE: BrainConfig = {
       "alias": { "SUCCESS METRICS": "SUCCESS METRIC" },
       "platforms": ["iOS", "Android", "Windows", "macOS", "Linux", "Outlook", "Google Calendar", "Slack", "Teams", "Zoom"],
       "storyEnd": "\\b(?:book(?:s|ed|ing)?|confirm(?:s|ed)?|sends?|sent)\\b",
-      "researchNot": "\\bpric(?:e|es|ing)\\b",
       "milestoneName": "^M\\d+:[ ]",
       "milestoneBanned": ["future milestone"],
       "wording": [

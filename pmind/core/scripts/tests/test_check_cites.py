@@ -89,22 +89,13 @@ class CheckCitesTest(unittest.TestCase):
         self.assertIn("core/skills/demo/SKILL.md:3: path: ./missing.md", text)
         self.assertNotIn(":4:", text)
 
-    def test_engine_only_paths_pass_in_an_installed_brain(self):
-        # A brain core/scripts/install.py made: a manifest and no core/mods/. A cite into what the copy leaves
-        # out (core/mods/, examples/) points at the engine clone; any other missing path still fails.
+    def test_manifest_excludes_pass_nothing(self):
+        # Every brain is a full clone: a path the manifest excludes still has to exist.
         self.put("core/installer/manifest.json", json.dumps({"exclude": ["core/mods/", "examples/", "CONTRIBUTING.md", "brain.config.json", "local/"],
                          "owner_owned": ["company/", "brain.config.json", "local/", "core/skills/stress/runs.md"]}))
-        self.put("core/scripts/SCHEMA.md", "Reads `core/mods/shared/checks.ts` and [demo](../examples/README.md)\n"
-                 "Also `core/mods/shared/README.md` § Use\nAnd `core/scripts/gone.py` and `local/folders.md`\n")
+        self.put("core/scripts/SCHEMA.md", "Reads `core/mods/shared/checks.ts` and [demo](../examples/README.md)\n")
         code, text = self.run_main()
         self.assertEqual(code, 1, text)
-        self.assertNotIn("core/mods/shared", text)
-        self.assertNotIn("examples/README.md", text)
-        self.assertIn("core/scripts/SCHEMA.md:3: path: core/scripts/gone.py", text)
-        self.assertIn("core/scripts/SCHEMA.md:3: path: local/folders.md", text, "local/ is the brain's own")
-        # In the engine (core/mods/ is there) the same missing paths fail.
-        self.put("core/mods/other/README.md", "x\n")
-        code, text = self.run_main()
         self.assertIn("core/scripts/SCHEMA.md:1: path: core/mods/shared/checks.ts", text)
         self.assertIn("core/scripts/SCHEMA.md:1: path: ../examples/README.md", text)
 

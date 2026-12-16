@@ -5,7 +5,9 @@
 
 A pain is a theme in knowledge/users/insights.md (a '### <theme>' under '## Patterns in play')
 whose Status is not retired. A fix is a feature file, knowledge/product/features/<slug>.md, at
-Stage rolling out, live or measuring that links the theme (insights.md#<theme anchor>).
+Stage rolling out, live or measuring that links the theme, by anchor (insights.md#<theme anchor>)
+or by section, the brain's cite style: a link or bare name ending insights.md, then the section
+sign and the theme. A section names a theme when its words start with the theme's title.
 
 A theme is flagged when a shipped feature links it, the theme's newest dated evidence (the
 YYYY-MM-DD in its source links) is on or before the feature's Updated date (a theme with no
@@ -21,12 +23,14 @@ A Checked line hides the flag until the feature's Updated date moves past it.
 Exit 0 with the list (or "none"); exit 2 when the brain has no knowledge/ folder.
 Python 3, standard library only.
 """
-import re, sys
+import argparse, re, sys
 from pathlib import Path
 
 SHIPPED = {"rolling out", "live", "measuring"}
 DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 LINK_RE = re.compile(r"\]\(([^)\s]+)")
+# insights.md, as a link target or a bare name, then "§ <theme>" to the end of the line or a cell
+SECTION_RE = re.compile(r"insights\.md(?:#[^)\s`]*)?[)`]*[ \t]*§[ \t]*([^|\n]+)")
 CHECKED_RE = re.compile(r"^\s*[-*]\s*Checked\s+(\d{4}-\d{2}-\d{2})\b", re.I)
 
 
@@ -72,8 +76,19 @@ def themes(insights):
     return out
 
 
-def features(folder):
-    """[(name, stage, updated, {theme anchors})] for every shipped feature file."""
+def section_anchors(text, theme_anchors):
+    """Theme anchors named in the § style: the longest theme whose title starts the section text."""
+    out = set()
+    for rest in SECTION_RE.findall(text):
+        a = anchor(re.sub(r"[`*_]", "", rest))
+        hits = [t for t in theme_anchors if a == t or a.startswith(t + "-")]
+        if hits:
+            out.add(max(hits, key=len))
+    return out
+
+
+def features(folder, theme_anchors=()):
+    """[(name, stage, updated, {theme anchors}, path)] for every shipped feature file."""
     out = []
     for f in sorted(folder.glob("*.md")):
         if f.name.startswith("_") or f.name in ("INDEX.md", "README.md"):
@@ -86,6 +101,7 @@ def features(folder):
         updated = (DATE_RE.findall(field(lines, "Updated")) or [""])[0]
         links = {t.split("#", 1)[1] for t in LINK_RE.findall(text)
                  if "#" in t and t.split("#", 1)[0].endswith("insights.md")}
+        links |= section_anchors(text, theme_anchors)
         title = next((ln[2:].strip() for ln in lines if ln.startswith("# ")), f.stem)
         out.append((title, stage, updated, links, f))
     return out
@@ -97,7 +113,7 @@ def flags(root):
     if not insights.is_file() or not folder.is_dir():
         return []
     ts, out = themes(insights), []
-    for title, stage, updated, links, f in features(folder):
+    for title, stage, updated, links, f in features(folder, ts):
         for a in sorted(links):
             t = ts.get(a)
             if not t or t["status"] == "retired":
@@ -112,7 +128,12 @@ def flags(root):
 
 
 def main(argv):
-    root = Path(argv[0] if argv else ".").resolve()
+    ap = argparse.ArgumentParser(
+        prog="fix_shipped.py", formatter_class=argparse.RawDescriptionHelpFormatter,
+        description=__doc__.split("\n\n")[0],
+        epilog="\n\n".join(__doc__.split("\n\n")[1:]))
+    ap.add_argument("brain", nargs="?", default=".", help="the brain folder (default: the current folder)")
+    root = Path(ap.parse_args(argv).brain).resolve()
     if not (root / "knowledge").is_dir():
         print(f"fix_shipped: no knowledge/ folder in {root}", file=sys.stderr)
         return 2

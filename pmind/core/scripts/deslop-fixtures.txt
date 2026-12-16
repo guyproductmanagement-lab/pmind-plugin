@@ -161,6 +161,38 @@ Furthermore, the parser was never run against a real payload.
 Moreover, the Globex contract has not arrived.
 
 ;; ---------------------------------------------------------------------------
+;; Banlist words with no safe swap: flagged, never rewritten (AGENTS.md § De-slop, the banlist).
+;; The first BAD line holds six banlist words; before this flag it reported one rewrite and passed.
+;; ---------------------------------------------------------------------------
+
+[BAD banlist-word]
+It is important to note that we leverage a seamless, cutting-edge sync to delve into synergy.
+
+[BAD banlist-word]
+The export flow is SEAMLESS on the new plan.
+
+[BAD banlist-word]
+Delving into the logs showed 4 failed runs.
+
+[BAD banlist-word]
+The pivotal fix was to enhance the retry.
+
+;; Leverage the noun is plain prioritisation talk; code spans and fences are not prose.
+[GOOD banlist-word]
+Order the backlog by leverage, then by cost.
+
+[GOOD banlist-word]
+The flag is named `seamless_sync` in the config.
+
+[GOOD banlist-word]
+```
+delve: an example inside a fence
+```
+
+[GOOD banlist-word]
+The edge case cut the sync in two: 4 of 14 runs failed.
+
+;; ---------------------------------------------------------------------------
 ;; Chatbot residue. The GOOD block is the regression that shipped once: the line-scoped version
 ;; deleted the fact sitting in front of the chatbot sentence.
 ;; ---------------------------------------------------------------------------

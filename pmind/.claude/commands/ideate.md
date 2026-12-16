@@ -9,7 +9,7 @@ Input: a problem, an opportunity from `knowledge/users/opportunities.md`, or a t
 
 ## Steps
 
-1. **Load.** Read `lessons/ideate.md`, `knowledge/strategy.md` (priorities, non-goals), the matching themes in `knowledge/users/insights.md` and `knowledge/users/opportunities.md`, hypotheses in the area, decisions that rule options in or out, and competitor files that touch the problem.
+1. **Load.** Read this command's lessons file if it exists (its Skill rules row, else `<brain>/.claude/commands/lessons/ideate.md`), `knowledge/strategy.md` (priorities, non-goals), the matching themes in `knowledge/users/insights.md` and `knowledge/users/opportunities.md`, hypotheses in the area, decisions that rule options in or out, and competitor files that touch the problem.
 2. **Frame it as an opportunity:** a need, pain or desire in the user's words. A solution phrased as the problem gets reframed first, and the owner sees both.
 3. **List 3 to 7 directions.** Per direction:
    - The evidence for it, each ending in a source tag (`decisions/_SCHEMA.md` § Source tags)
@@ -29,4 +29,4 @@ Input: a problem, an opportunity from `knowledge/users/opportunities.md`, or a t
 
 ## Learn and improve
 
-Lessons: `<brain>/.claude/commands/lessons/ideate.md`. Loop: [`core/skills/_learn.md`](../../core/skills/_learn.md).
+Lessons: the lessons file in this command's Skill rules row (COMPANY.md or PERSONAL.md § Skill rules), else `<brain>/.claude/commands/lessons/ideate.md`. Loop: [`core/skills/_learn.md`](../../core/skills/_learn.md).

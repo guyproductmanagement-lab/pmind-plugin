@@ -16,7 +16,6 @@ sys.path.insert(0, str(HERE))
 
 import new_mod  # noqa: E402
 import sync_shared  # noqa: E402
-from _fixture import needs_mods  # noqa: E402
 
 KEEP = os.environ.get("PM_BRAIN_TEST_TMP")
 
@@ -28,7 +27,6 @@ def quiet(fn, *a, **kw):
     return code, buf.getvalue()
 
 
-@needs_mods
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="sync-shared-", dir=KEEP))
@@ -123,22 +121,11 @@ class SyncShared(Base):
         self.mod("display-only", [])
         self.assertEqual(self.check()[0], 0)
 
-    def test_legacy_mods_keep_the_old_brain_config_check(self):
-        same = "// loader\n"
-        self.mod("old-a", files={"hooks/brain-config.ts": same})
-        self.mod("old-b", files={"hooks/brain-config.ts": same})
-        code, out = self.check()
-        self.assertEqual(code, 0, out)
-        self.assertIn("2 legacy mods with no shared.list", out)
-        (self.root / "core/mods/old-b/hooks/brain-config.ts").write_text("// changed\n", encoding="utf-8")
+    def test_a_mod_with_hooks_and_no_list_fails(self):
+        self.mod("unlisted")
         code, out = self.check()
         self.assertEqual(code, 1)
-        self.assertIn("brain-config.ts differs", out)
-        self.mod("old-c")
-        code, out = self.check()
-        self.assertIn("core/mods/old-c/hooks: no shared.list", out)
-        self.mod("old-d", files={"hooks/config.ts": "x"})
-        self.assertIn("core/mods/old-d/hooks/config.ts: use the shared brain-config.ts", self.check()[1])
+        self.assertIn("core/mods/unlisted/hooks: no shared.list", out)
 
     def test_only_one_mod(self):
         self.mod("a", ["tickets.ts"])

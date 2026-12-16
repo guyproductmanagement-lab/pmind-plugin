@@ -7,9 +7,9 @@
 
 import { brainName, gateKeys, owner, quoteNote, ruleNote } from '../data'
 import { strings } from '../shared/brain-config'
+import { escapeRx as esc } from '../shared/checks'
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
-const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const inBrain = (p: string, tail = ''): boolean => brainName() !== '' && new RegExp(`/${esc(brainName())}/${tail}`).test(p)
 
 export const isContributions = (p: string): boolean => /\/knowledge\/org\/contributions\.md$/i.test(p)

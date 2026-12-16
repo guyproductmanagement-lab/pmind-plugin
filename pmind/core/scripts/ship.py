@@ -27,6 +27,8 @@ switches checks on or off and sets the de-slop destination, the floor and the re
               rows ship.py runs itself: word-count, prd-headers, deck slides and layout; and the
               code rows core/scripts/artifact_gate.py measures (ai-voice/measured)
   4 facts     deslop_facts.py against the named sources: numbers, dates, quotes, tickets, links;
+              a quote tied to a speaker must sit in that speaker's turns of the transcript it
+              names; an "N calls" count must match the list it sums (counts run with no source);
               meeting links are listed by meeting id for the session to fetch live: config
               meetingLinks, a list of regexes whose first group is the id (set it under
               overrides in brain.config.json), default meeting:<id>
@@ -70,25 +72,22 @@ sys.path.insert(0, str(HERE / "checks"))
 sys.path.insert(1, str(HERE))
 import lib  # noqa: E402
 import deslop as D  # noqa: E402
-import deslop_facts as F  # noqa: E402
-import deslop_verify as V  # noqa: E402
+import deslop_facts as F  # noqa: E402  (also the tightening guard, F.verify)
+import install  # noqa: E402  (the one front matter reader)
 
 VERSION = "1"
 KINDS = ("post", "ticket", "deck", "changelog", "page")
 KIND_ALIASES = {"linear": "ticket"}  # the first ticket tool this was written for
 KIND_DIR = ENGINE / "core" / "templates" / "kinds"
 CONFIG_NAME = "brain.config.json"
-POINTER = pathlib.Path(".claude") / "pm-brain.json"
 KEEP_DAYS = 30
 META_IDS = {"meta-scan", "placeholder"}
-CODE_IDS = {"word-count", "prd-headers", "edit-of", "vocab-unknown"}
 # deslop.py flags the library holds better (config ceiling, one home): dropped or folded, but only
 # when the library has the matching ship row; with no such row deslop.py's own flag stays.
 FLAG_DROPPED = {"long-bullet": "bullet-words"}  # bullet-words reads config writing.bulletCeiling
-FLAG_SAME = {"compound-bullet": "joined-bullet", "spaced-hyphen": "em-dash"}
+FLAG_SAME = {"compound-bullet": "joined-bullet", "spaced-hyphen": "em-dash", "banlist-word": "banlist"}
 MEETING_LINKS = [r"\bmeeting:([A-Za-z0-9_-]+)"]
 URL = re.compile(r"^https?://", re.I)
-FRONT = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.S)
 HEADING = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$")
 NAME_TOKEN = re.compile(r"\b[A-Z][a-z]{2,}\b")
 
@@ -99,43 +98,21 @@ class Usage(Exception):
 
 # --- small readers -------------------------------------------------------------------------
 
-def parse_value(v: str):
-    v = v.strip()
-    if v.startswith("[") and v.endswith("]"):
-        inner = v[1:-1].strip()
-        return [parse_value(x) for x in inner.split(",")] if inner else []
-    if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
-        return v[1:-1]
+def typed(v):
+    """A front matter value with yes/no/true/false as booleans and whole numbers as ints."""
+    if isinstance(v, list):
+        return [typed(x) for x in v]
     if v.lower() in ("true", "yes"):
         return True
     if v.lower() in ("false", "no"):
         return False
-    if re.fullmatch(r"-?\d+", v):
-        return int(v)
-    return v
+    return int(v) if re.fullmatch(r"-?\d+", v) else v
 
 
 def front_matter(text: str):
-    """(meta, number of lines the front matter takes, 0 when none). Flat keys, [a, b] lists and
-    `- item` lists under a key; a # comment after a value is dropped."""
-    m = FRONT.match(text)
-    if not m:
-        return {}, 0
-    meta, key = {}, None
-    for line in m.group(1).splitlines():
-        if not line.strip() or line.lstrip().startswith("#"):
-            continue
-        item = re.match(r"^[ \t]+-[ \t]+(.*)$", line) or re.match(r"^-[ \t]+(.*)$", line)
-        if item and key:
-            if not isinstance(meta.get(key), list):
-                meta[key] = []
-            meta[key].append(parse_value(item.group(1)))
-            continue
-        kv = re.match(r"^([A-Za-z_][\w-]*)[ \t]*:[ \t]*(.*)$", line)
-        if kv:
-            key, val = kv.group(1), re.sub(r"[ \t]+#.*$", "", kv.group(2))
-            meta[key] = parse_value(val) if val.strip() else []
-    return meta, m.group(0).count("\n") + (0 if m.group(0).endswith("\n") else 1)
+    """(meta, number of lines the front matter takes, 0 when none), from install.py's reader."""
+    meta, n = install.front_matter(text)
+    return {k: typed(v) for k, v in meta.items()}, n
 
 
 def blank_front(text: str, n: int) -> str:
@@ -154,10 +131,8 @@ def line_key(line: str) -> str:
 
 
 def home() -> pathlib.Path:
-    for var in (("USERPROFILE", "HOME") if os.name == "nt" else ("HOME", "USERPROFILE")):
-        if os.environ.get(var):
-            return pathlib.Path(os.environ[var])
-    return pathlib.Path.home()
+    import claude_config  # one home-folder rule for every script
+    return claude_config.home_folder()
 
 
 def expand(p: str) -> pathlib.Path:
@@ -171,7 +146,8 @@ def expand(p: str) -> pathlib.Path:
 
 def find_config(arg, draft: pathlib.Path):
     """Same order as core/mods/shared/brain-config.ts: flag, PM_BRAIN_CONFIG, BRAIN_CONFIG, a
-    brain.config.json in the draft's folder or above (then the cwd's), the ~/.claude pointer."""
+    brain.config.json in the draft's folder or above (then the cwd's), the --register pointer
+    (claude_config.pointer_files: PM_BRAIN_HOME, else CLAUDE_CONFIG_DIR, else ~/.claude; then ~/.claude)."""
     if arg:
         p = pathlib.Path(arg).expanduser()
         if not p.is_file():
@@ -185,14 +161,9 @@ def find_config(arg, draft: pathlib.Path):
         for d in [start, *start.parents]:
             if (d / CONFIG_NAME).is_file():
                 return (d / CONFIG_NAME).resolve()
-    ptr = home() / POINTER
-    try:
-        p = pathlib.Path(json.loads(ptr.read_text("utf-8")).get("brainConfig", ""))
-        if p.is_file():
-            return p.resolve()
-    except (OSError, ValueError, AttributeError):
-        pass
-    return None
+    # The make_config.py --register pointer, in brain-config.ts pointerFiles order.
+    import claude_config
+    return claude_config.read_pointer()
 
 
 def brain_root(config_path, config) -> pathlib.Path | None:
@@ -527,6 +498,8 @@ def deck_checks(text, kind_cfg, config, rows):
     slides = [n for n, l in enumerate(lines, 1) if re.match(r"^##[ \t]+\S", l)]
     out = []
     span = str(kind_cfg.get("slides") or "")
+    if span == "config":
+        span = str((config.get("deck") or {}).get("slides") or "")
     m = re.fullmatch(r"(\d+)(?:-(\d+))?", span)
     if m:
         lo, hi = int(m.group(1)), int(m.group(2) or m.group(1))
@@ -568,9 +541,15 @@ def masked(text: str, keep: set[int] | None) -> str:
     return "\n".join(l if n in keep else "" for n, l in enumerate(text.split("\n"), 1))
 
 
-def step_facts(text, sources_texts, n_paths, meetings, missing, names, answer, config, rows):
+def step_facts(text, sources_texts, n_paths, meetings, missing, names, answer, config, rows,
+               src_paths=(), base=None):
     rule = rule_for("facts", config, rows)
     out, notes = [], []
+    for no, kind, item, msg, _line in F.claim_problems(text, F.Library(src_paths, base)):
+        if kind == "note":
+            notes.append(f"facts: line {no}: {msg}")
+        else:
+            out.append(hit("facts", "facts", answer, no, item, f"{kind}: {msg}", rule))
     for mid in meetings:
         notes.append(f"facts: meeting {mid}: fetch it live in the session and check its quotes")
     for s in missing:
@@ -673,7 +652,7 @@ def part_ranges(source_text: str, part, section):
 def step_edit_of(draft_text, draft_off, source_text, source_off, keep, rows, config):
     """Every change against the source outside the pointed part. Front matter is left out of
     both sides; hits carry draft file line numbers, messages the source file line numbers."""
-    answer = tier_for("edit-of", rows, "block")
+    answer = tier_for("edit-of", rows, "warn")
     rule = rule_for("edit-of", config, rows)
     a = [l.rstrip("\r") for l in source_text.split("\n")[source_off:]]
     b = [l.rstrip("\r") for l in draft_text.split("\n")[draft_off:]]
@@ -818,7 +797,7 @@ def run(a) -> int:
                                     "before": a.before, "writing": writing_style(config)},
                                    sort_keys=True, ensure_ascii=False).encode("utf-8"))
     report, hits = [], []
-    gone = V.prune_receipts(store, KEEP_DAYS) if store.is_dir() else 0
+    gone = F.prune_receipts(store, KEEP_DAYS) if store.is_dir() else 0
     if gone:
         report.append(f"receipts: pruned {gone} older than {KEEP_DAYS} days")
     report.append(f"ship: {file_key}  kind {kind}, goes to {meta.get('goes_to') or '?'}  ({rows_note})")
@@ -918,7 +897,7 @@ def run(a) -> int:
         bp = pathlib.Path(a.before).expanduser()
         if not bp.is_file():
             raise Usage(f"--before {a.before}: not found")
-        ok, _rc, vlines = V.verify(bp.read_text(encoding="utf-8-sig"), text, float(kind_cfg["floor"]))
+        ok, _rc, vlines = F.verify(bp.read_text(encoding="utf-8-sig"), text, float(kind_cfg["floor"]))
         report.append(f"floor {kind_cfg['floor']}%: " + (vlines[-1] if vlines else ""))
         if not ok:
             hits.append(hit("checks", "floor", "block", 0, "", vlines[-1] if vlines else "verify failed",
@@ -934,7 +913,7 @@ def run(a) -> int:
         people = [p for p in (config.get("people") or []) if isinstance(p, str)]
         names = {w.lower() for p in people for w in re.findall(r"[A-Z][a-z]+", p)}
         found, notes = step_facts(masked(checked, keep), src_texts, len(src_texts), meetings, missing, names,
-                                  str(kind_cfg.get("facts") or "warn"), config, rows)
+                                  str(kind_cfg.get("facts") or "warn"), config, rows, paths, draft.parent)
         hits += found
         report += notes
         report.append(f"facts: {len(src_texts)} source file(s), {len(meetings)} meeting(s) to fetch live")
@@ -1010,7 +989,7 @@ def main(argv=None) -> int:
     ap.add_argument("--source", action="append", default=[])
     ap.add_argument("--check", action="store_true", help="report only: no fixes written, no receipt")
     ap.add_argument("--json", action="store_true")
-    ap.add_argument("--before", help="the text before this pass: deslop_verify.py at the kind's floor")
+    ap.add_argument("--before", help="the text before this pass: deslop_facts.py verify at the kind's floor")
     ap.add_argument("--edit-of", dest="edit_of")
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--part")

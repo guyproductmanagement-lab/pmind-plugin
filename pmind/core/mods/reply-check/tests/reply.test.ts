@@ -1,15 +1,16 @@
 import type { On } from 'claude-code'
 import { expect, mock, test, type Engine } from 'claude-code/testing'
 import {
-  bulletCount, checkReply, findBareLines, findDeslop, findDeslopAsk, findFormat, findWordCount, findLineCites, freshHits, hasReceipt, isBrainMd,
-  noteText, outboundBlocks, proseWords, sectionCount, sha256, toastText, type ReceiptFs,
-  checkTurn, findAllAbove, findBeforeAfter, findBrainOnly, findClipboard, findMdFence, findOtherThreads,
-  findParked, findRestartAsk, restartPhrases, findSaveOffer, findSavePoint, type Hit, type ToolRec, type Turn,
-  findAskedAlready, findIngestIndex, findReask, findRetryDenied, findNoPush,
-  findManyQuestions, findNumberFirst, findGreeting, oneBlock, ONE_TAIL, findRunCost,
+  checkReply, findBareLines, findDeslop, findDeslopAsk, findWordCount, findLineCites, freshHits, hasReceipt, isBrainMd,
+  noteText, outboundBlocks, proseWords, toastText, type ReceiptFs,
+  checkTurn, findBrainOnly, findClipboard, findMdFence, findOtherThreads,
+  findRestartAsk, restartPhrases, findSaveOffer, type Hit, type ToolRec, type Turn,
+  findAskedAlready, findReask, findRetryDenied, findNoPush,
+  findGreeting, oneBlock, ONE_TAIL,
   findOpenIds, isOpenListTurn, pushTicketRx,
 } from '../hooks/register'
 import { KEYS as LINEAR_TEAM_KEYS, mountBrain } from './fixture'
+import { sha256Hex as sha256 } from '../hooks/shared/checks'
 
 const dashNoteText = (n: number) => `VOCAB-CHECK: your last reply had ${n} em dash${n === 1 ? '' : 'es'}. Use a comma, colon, full stop or split sentence instead; do not apologise or re-send the last reply over it.`
 const hyphenNoteText = (n: number) => `VOCAB-CHECK: your last reply had ${n} spaced hyphen${n === 1 ? '' : 's'} as a dash. Use a comma, colon, full stop or split sentence instead; do not apologise or re-send the last reply over it.`
@@ -32,7 +33,6 @@ const world = (on: On, files: Record<string, string> = {}): World => {
   // The engine's tools beneath: a call named in FAIL errors, the rest answer.
   on('tool.call', (_, e) => (JSON.stringify(e).includes('FAIL') ?{ result: 'boom', isError: true } : { result: { ok: true } }))
   on('classic.PermissionRequest', () => ({}))
-  on('classic.PermissionDenied', () => ({}))
   return w
 }
 
@@ -114,43 +114,18 @@ test('no-color near-miss: 40 words, or one code span, heading or fence, passes',
   expect(checks(`${words(60)}\n\n\`\`\`yaml\nok: true\n\`\`\``)).toEqual([])
 })
 
-// 3b. dump
-
-test('dump: over 350 prose words, over 12 bullets, or 3 ## sections', () => {
-  expect(findFormat(`\`a\` ${words(360)}`).map(h => h.detail)).toEqual(['361 prose words'])
-  const bullets = Array.from({ length: 13 }, (_, i) => `- point \`${i}\``).join('\n')
-  expect(findFormat(bullets).map(h => h.detail)).toEqual(['13 bullets'])
-  expect(findFormat('## One\n`a`\n## Two\nb\n## Three\nc').map(h => h.detail)).toEqual(['3 ## sections'])
-})
-
-test('dump near-miss: a short ranked list of one-line points, 12 bullets, 2 sections, /load', () => {
-  const ranked = '## Open, ranked\n\n1. `Spring PRDs`: 3 waiting\n2. Cycle deck slide\n3. Retro post\n4. Hiring JD\n5. Mods review\n6. VoC sweep\n\nWhich first? I suggest `1`.'
-  expect(checks(ranked)).toEqual([])
-  expect(checks(Array.from({ length: 12 }, (_, i) => `- point \`${i}\``).join('\n'))).toEqual([])
-  expect(checks('## One\n`a`\n## Two\nb')).toEqual([])
-  expect(checks('## /load, 2026-10-29\n`a`\n## Needs your call\nb\n## Open\nc')).toEqual([])
-})
-
 test('long code and diff blocks are not prose', () => {
   const big = `Here is the diff.\n\n\`\`\`diff\n${Array.from({ length: 200 }, (_, i) => `+ line ${i} ${words(8)}`).join('\n')}\n\`\`\``
   expect(proseWords(big)).toBe(4)
-  expect(bulletCount(big)).toBe(0)
   expect(checks(big)).toEqual([])
 })
 
 test('a reply that is all fence passes every check, and so does a code-only one-liner', () => {
   const allFence = `\`\`\`yaml\n${Array.from({ length: 80 }, (_, i) => `k${i}: "${words(10)}"`).join('\n')}\n\`\`\``
   expect(proseWords(allFence)).toBe(0)
-  expect(sectionCount(allFence)).toBe(0)
   expect(checks(allFence)).toEqual([])
   expect(checks('`claude --resume 4e1f-uuid`')).toEqual([])
   expect(checks('```bash\ncd ~ && claude --resume 4e1f-uuid\n```')).toEqual([])
-})
-
-test('a ## inside a fence is not a section, and a - inside a fence is not a bullet', () => {
-  const t = '`x`\n```md\n## a\n## b\n## c\n- 1\n```'
-  expect(sectionCount(t)).toBe(0)
-  expect(bulletCount(t)).toBe(0)
 })
 
 // The note and the hooks
@@ -221,7 +196,7 @@ const DRAFT =
   'Shipped reminder emails for every booking today. Each guest now gets one the day before, set in the calendar settings.'
 const SLACK_ASK = `Slack post for #product-team:\n\n\`\`\`\n${DRAFT}\n\`\`\`\n\nGood to go?`
 
-// A receipt store in memory: files by path, text copies listed under text/.
+// A receipt store in memory: files by path.
 const store = (files: Record<string, string> = {}): ReceiptFs => ({
   read: async p => files[p],
   list: async p =>
@@ -229,11 +204,13 @@ const store = (files: Record<string, string> = {}): ReceiptFs => ({
       .filter(f => f.startsWith(`${p}/`))
       .map((f, i) => ({ name: f.slice(p.length + 1), mtimeMs: i })),
 })
-const receipt = async (text: string, reviewed = true): Promise<Record<string, string>> => {
-  const k = await sha256(text)
+// A ship.py receipt for the text, and the drafts file it names under ROOT.
+const ROOT = '/brain'
+const receipt = async (text: string): Promise<Record<string, string>> => {
+  const sha = await sha256(text)
   return {
-    [`${DIR}/${k}.receipt`]: `path=/x/drafts/a.md\nsha256=${k}\nreader=Robin\n${reviewed ? `review_sha256=${k}\n` : ''}`,
-    [`${DIR}/text/${k}.txt`]: text,
+    [`${DIR}/${sha}.json`]: JSON.stringify({ sha, file: 'drafts/a.md', kind: 'post', at: '', checks: {} }),
+    [`${ROOT}/drafts/a.md`]: text,
   }
 }
 
@@ -262,21 +239,23 @@ test('deslop trigger near-miss: status replies, code fences, no ask, no destinat
   expect(outboundBlocks(`> ${DRAFT}`)).toEqual([])
 })
 
-test('deslop receipt: exact text, text plus newline, or a section of a reviewed text copy passes', async () => {
-  expect(await hasReceipt(store(await receipt(DRAFT)), DIR, DRAFT)).toBe(true)
-  expect(await hasReceipt(store(await receipt(`${DRAFT}\n`)), DIR, DRAFT)).toBe(true)
+test('deslop receipt: exact text, text plus newline, or a section of a receipted file passes', async () => {
+  expect(await hasReceipt(store(await receipt(DRAFT)), DIR, DRAFT, '')).toBe(true)
+  expect(await hasReceipt(store(await receipt(`${DRAFT}\n`)), DIR, DRAFT, '')).toBe(true)
   const file = `# Reminder emails post\n\n${DRAFT.replace('. ', '.  ')}\n\nReader: Robin\n`
-  expect(await hasReceipt(store(await receipt(file)), DIR, DRAFT)).toBe(true)
+  expect(await hasReceipt(store(await receipt(file)), DIR, DRAFT, ROOT)).toBe(true)
   expect(await findDeslop(SLACK_ASK, store(await receipt(DRAFT)), DIR)).toBeUndefined()
 })
 
-test('deslop receipt near-miss: none, unreviewed, stale review, edited text, no receipt dir', async () => {
-  expect(await hasReceipt(store(), DIR, DRAFT)).toBe(false)
-  expect(await hasReceipt(store(await receipt(DRAFT, false)), DIR, DRAFT)).toBe(false)
+test('deslop receipt near-miss: none, a receipt for another sha, an edited file, edited text, no receipt dir', async () => {
+  expect(await hasReceipt(store(), DIR, DRAFT, ROOT)).toBe(false)
   const k = await sha256(DRAFT)
-  const stale = { [`${DIR}/${k}.receipt`]: `sha256=${k}\nreview_sha256=${'0'.repeat(64)}\n` }
-  expect(await hasReceipt(store(stale), DIR, DRAFT)).toBe(false)
-  expect(await hasReceipt(store(await receipt(DRAFT.replace('today', 'this week'))), DIR, DRAFT)).toBe(false)
+  const stale = { [`${DIR}/${k}.json`]: JSON.stringify({ sha: '0'.repeat(64), file: 'drafts/a.md' }) }
+  expect(await hasReceipt(store(stale), DIR, DRAFT, ROOT)).toBe(false)
+  const file = `# Post\n\n${DRAFT}\n`
+  const edited = { ...(await receipt(file)), [`${ROOT}/drafts/a.md`]: `${file}One more line.\n` }
+  expect(await hasReceipt(store(edited), DIR, DRAFT, ROOT)).toBe(false)
+  expect(await hasReceipt(store(await receipt(DRAFT.replace('today', 'this week'))), DIR, DRAFT, ROOT)).toBe(false)
   const hit = await findDeslop(SLACK_ASK, store(), undefined)
   expect(hit?.check).toBe('deslop')
   expect(hit?.quote).toBe('Shipped reminder emails for every booking today...')
@@ -390,7 +369,7 @@ test('hook: a reply with bare-line breaks notes it; the same reply after a plain
 
 // 7 to 16. Turn checks
 
-const T = (answer: string, extra: Partial<Turn> = {}): Turn => ({ answer, tools: [], permissions: 0, ...extra })
+const T = (answer: string, extra: Partial<Turn> = {}): Turn => ({ answer, tools: [], ...extra })
 const ran = (tool: string, input: Record<string, unknown> = {}, ok = true): ToolRec => ({ tool, input, ok })
 const kinds = (hs: readonly (Hit | undefined)[]) => hs.filter(h => h !== undefined).map(h => h!.check)
 
@@ -459,42 +438,6 @@ test('clipboard near-miss: pushed with pbcopy or Set-Clipboard, a fence after a 
   expect(findClipboard(T('Run:\n\n```bash\ngit push origin main && echo done for the channel today all good ok\n```'))).toEqual([])
 })
 
-// 4. parked
-
-test('parked: a permission prompt or denial with no "Parked on permission" block is a hit', () => {
-  expect(findParked(T('Published two of three pages.', { permissions: 1 }))?.quote).toBe('1')
-  expect(findParked(T('Published two of three pages.\n\n## Parked on permission\n```bash\ngh gist create a.md\n```', { permissions: 2 }))).toBeUndefined()
-  expect(findParked(T('Published all three pages.'))).toBeUndefined()
-})
-
-test('parked hook: a main-thread denial counts, a subagent one does not', async ($, on) => {
-  world(on)
-  await prompt($)
-  await $.classic.PermissionDenied({ tool_name: 'Bash', tool_input: {}, tool_use_id: 'x1', reason: 'auto mode', agent_id: 'a1' })
-  await reply($, 'Done `ok`.')
-  expect((await prompt($)).additionalContext).toEqual(['from beneath'])
-  // A prompt the owner or a hook approved ran, so it parks nothing.
-  await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: {} })
-  await reply($, 'Done `ok`.')
-  expect((await prompt($)).additionalContext).toEqual(['from beneath'])
-  await $.classic.PermissionDenied({ tool_name: 'Bash', tool_input: {}, tool_use_id: 'x2', reason: 'auto mode' })
-  await reply($, 'Done `ok`.')
-  expect(((await prompt($)).additionalContext ?? [])[1]).toContain('no "Parked on permission" block')
-})
-
-test('parked: approved prompts do not count; a denied call that never ran does', () => {
-  const denied = (tool: string, input: Record<string, unknown> = {}): ToolRec => ({ tool, input, ok: false, denied: true })
-  // 39 of 41 fires: prompts that were approved, no denial, no Parked block needed.
-  expect(findParked(T('Published all three pages.', { permissions: 0, tools: [ran('Bash', { command: 'gh gist create a.md' })] }))).toBeUndefined()
-  // A denied call with no later run of the same command is parked.
-  expect(findParked(T('Published two of three pages.', { tools: [denied('Bash', { command: 'gh gist create a.md' })] }))?.quote).toBe('1')
-  // Denied, then the handed-back fixed command ran: nothing parked.
-  const fixed = [denied('Bash', { command: 'grep -r x .' }), ran('Bash', { command: "grep -r x . --exclude-dir=self" })]
-  expect(findParked(T('Found it.', { tools: fixed }))).toBeUndefined()
-  // A subagent's denial is its own.
-  expect(findParked(T('Done.', { tools: [{ ...denied('Bash', { command: 'rm a' }), agentId: 'a1' }] }))).toBeUndefined()
-})
-
 // 10. restart-ask: no resume or restart as the owner's step
 
 test('restart-ask: claude --resume, /resume, restart Claude Code or the session handed to Robin is a hit', () => {
@@ -511,7 +454,7 @@ test('restart-ask near-miss: a line that says not to, a /resume path, a plain re
   expect(findRestartAsk('Restart the dev server with `npm run dev`.')).toBeUndefined()
 })
 
-// 6. save-offer and save-point
+// 6. save-offer
 
 test('save-offer: asking or offering to save, commit or push, or suggesting /save, is a hit', () => {
   expect(findSaveOffer('Want me to commit and push?')?.quote).toBe('Want me to commit')
@@ -524,84 +467,6 @@ test('save-offer near-miss: a save that already ran, a negation, a /save path', 
   expect(findSaveOffer('Ran `/save`, pushed.')).toBeUndefined()
   expect(findSaveOffer('I never ask to push; it is done.')).toBeUndefined()
   expect(findSaveOffer('Edited mods/save/SKILL.md.')).toBeUndefined()
-})
-
-test('save-point: a save point prompt and a reply over 3 lines or ending in a question is a hit', () => {
-  const long = 'Parked `a`.\nParked `b`.\nPushed `c`.\nOne more thing.'
-  expect(findSavePoint(T(long, { prompt: 'lets get to a save point' }))?.detail).toBe('4 lines')
-  expect(findSavePoint(T('Parked all.\nPushed. Want the PRD next?', { prompt: 'save for later' }))?.detail).toBe('a question at the end')
-})
-
-test('save-point near-miss: three lines with no question, or no save point ask', () => {
-  expect(findSavePoint(T('Parked `a`, `b`.\nPushed `abc1234`.\nPick up from INDEX.', { prompt: 'save point' }))).toBeUndefined()
-  expect(findSavePoint(T('One.\nTwo.\nThree.\nFour?', { prompt: 'what is next' }))).toBeUndefined()
-  expect(findSavePoint(T('One.\nTwo.\nThree.\nFour?', { prompt: 'look at `save point` in the skill' }))).toBeUndefined()
-})
-
-// 7. rules/task-types.md § Ingest = index, then stop
-
-// Check 12 (an ingest ending in a question) is part of ingest-index.
-const INDEXED = [{ tool: 'Edit', input: { file_path: '/Users/you/Projects/team-brain/INDEX.md' }, ok: true }] as ToolRec[]
-
-test('ingest: an ingest or what is relevant prompt and a last line ending in "?" is a hit', () => {
-  expect(findIngestIndex(T('Saved `source/acme-call.md`.\nWhich group first?', { prompt: 'ingest this', tools: INDEXED }))).toEqual({
-    check: 'ingest-index', quote: 'Which group first?', detail: 'question',
-  })
-  expect(findIngestIndex(T('Saved.\nWant a walkthrough?', { prompt: "see what's relevant" }))?.detail).toBe('index+question')
-  const n = noteText([findIngestIndex(T('Saved.\nWant a walkthrough?', { prompt: 'ingest this' }))!])
-  for (const want of ['INDEX.md was not written this turn and the reply ended in a question', 'Ingest ends at the index line']) expect(n).toContain(want)
-})
-
-test('ingest near-miss: ends at the index line, no ingest ask, ingestion folder named', () => {
-  expect(findIngestIndex(T('Saved `source/acme-call.md`, routed in INDEX.', { prompt: 'ingest this', tools: INDEXED }))).toBeUndefined()
-  expect(findIngestIndex(T('Which first?', { prompt: 'what is open' }))).toBeUndefined()
-  expect(findIngestIndex(T('Which first?', { prompt: 'look in ingestion/ for it' }))).toBeUndefined()
-})
-
-// 8. all-above
-
-test('all-above: a 2 to 6 item pick list with a question and no "all of the above" is a hit', () => {
-  expect(findAllAbove('Gaps:\n1. Owners\n2. Exports\n3. Alerts\n\nWhich first?')).toEqual({ check: 'all-above', quote: 'Alerts', detail: '3' })
-  expect(findAllAbove('1. A\n2. B\n\nPick one?')?.detail).toBe('2')
-})
-
-test('all-above near-miss: it ends in all of the above, no question, one item, a list in a fence', () => {
-  expect(findAllAbove('1. Owners\n2. Exports\n3. All of the above\n\nWhich first?')).toBeUndefined()
-  expect(findAllAbove('1. Owners\n2. Exports\n\nDone.')).toBeUndefined()
-  expect(findAllAbove('1. Owners\n\nThat one?')).toBeUndefined()
-  expect(findAllAbove('```text\n1. a\n2. b\n```\n\nOK?')).toBeUndefined()
-})
-
-// all-above is one pick-list shape check. The closing "all of the above" is no part, so a correct
-// six-part list passes.
-const pickList = (parts: number, allAbove: boolean) =>
-  `${[...Array.from({ length: parts }, (_, i) => `${i + 1}. Part ${i + 1}`), ...(allAbove ? [`${parts + 1}. All of the above`] : [])].join('\n')}\n\nWhich first?`
-
-test('all-above (long-pick merged): a correct six-part list ending in "all of the above" passes', () => {
-  expect(findAllAbove(pickList(6, true))).toBeUndefined()
-  expect(checkTurn(T(pickList(6, true))).map(h => h.check)).not.toContain('all-above')
-  expect(findAllAbove(pickList(5, true))).toBeUndefined()
-})
-
-test('all-above (long-pick merged): over six parts is a hit, with or without "all of the above"', () => {
-  expect(findAllAbove(pickList(7, true))).toEqual({ check: 'all-above', quote: '7', detail: 'long' })
-  expect(findAllAbove(pickList(7, false))).toEqual({ check: 'all-above', quote: '7', detail: 'long' })
-  expect(findAllAbove(pickList(9, false).replace('Which first?', 'Done.'))).toBeUndefined()
-  const n = noteText([findAllAbove(pickList(7, false))!])
-  for (const want of ['its pick list had 7 parts', 'Six parts at most', 'then all of the above']) expect(n).toContain(want)
-})
-
-// 9. before-after
-
-test('before-after: proposed ticket or slide edits with no BEFORE: and AFTER: is a hit', () => {
-  expect(findBeforeAfter('I propose rewriting all four Linear sections to plain words.')?.check).toBe('before-after')
-  expect(findBeforeAfter("I'd change the slide title to the outcome. Go?")?.check).toBe('before-after')
-})
-
-test('before-after near-miss: BEFORE: and AFTER: pairs shown, or a proposal that is not an edit to a ticket or slides', () => {
-  expect(findBeforeAfter('I propose this Linear edit:\n\nBEFORE: Reminders go out\nAFTER: Reminder emails ship')).toBeUndefined()
-  expect(findBeforeAfter('I propose we run the tests first.')).toBeUndefined()
-  expect(findBeforeAfter('The Linear ticket is in review.')).toBeUndefined()
 })
 
 // 10. other-threads
@@ -635,20 +500,16 @@ test('md-fence near-miss: ```ini with [SECTION] headers, a markdown fence with n
 test('every turn note names its fix and carries no em dash', () => {
   const t = T(
     'The pricing slide is rewritten.\n\nRun `claude --resume 4e1f` then want me to push?\n\n```markdown\n## WHAT\nx\n```\n\n1. A\n2. B\n\nWhich first?',
-    { permissions: 1, prompt: 'ingest the call' },
   )
   const hits = checkTurn(t)
   expect(hits.map(h => h.check)).toEqual([
-    'brain-only', 'parked', 'restart-ask', 'save-offer', 'all-above', 'md-fence', 'ingest-index', 'many-questions',
+    'brain-only', 'restart-ask', 'save-offer', 'md-fence',
   ])
   const n = noteText(hits)
   for (const want of [
     'Say it is a brain draft only',
-    'Parked on permission',
     'run a fresh headless process instead',
     'Save and push without asking',
-    'Ingest ends at the index line',
-    'then all of the above as one more numbered option',
     'Use ```ini with [SECTION] headers',
   ])
     expect(n).toContain(want)
@@ -657,10 +518,8 @@ test('every turn note names its fix and carries no em dash', () => {
     ...findClipboard(T(`Paste:\n\n> ${DRAFT}\n> Thanks`, { tools: [ran('Edit', { file_path: 'drafts/a.md' })] })),
     findBareLines(`Paste:\n\n> ${DRAFT}\n> Thanks`)!,
     findOtherThreads(T('x\nStill open: y'))!,
-    findBeforeAfter('I propose a Linear rewrite.')!,
-    findSavePoint(T('a\nb\nc\nd', { prompt: 'save point' }))!,
   ])
-  for (const want of ['Push it to the clipboard', 'Show the full text', 'No blockquote', 'Other threads stay in the waiting list', 'BEFORE:', 'three lines or fewer'])
+  for (const want of ['Push it to the clipboard', 'Show the full text', 'No blockquote', 'Other threads stay in the waiting list'])
     expect(more).toContain(want)
   expect(more.includes('—')).toBe(false)
 })
@@ -676,16 +535,6 @@ test('hook: a ticket write this turn clears brain-only; the same claim with no w
   expect(w.toasts).toEqual(['reply-check: flagged brain-only in the last reply'])
 })
 
-test('hook: a save point prompt then a long reply notes it; subagent tool calls still count for the turn', async ($, on) => {
-  world(on)
-  await $.classic.UserPromptSubmit({ prompt: 'save point please' })
-  await $.tool.call({ tool: 'Bash', command: 'pbcopy < a.txt', agentId: 'a1' } as never)
-  await reply($, `Parked.\n\n\`\`\`text\n${DRAFT}\n\`\`\`\n\nPushed.\nMore.`)
-  const ctx = (await prompt($)).additionalContext ?? []
-  expect(ctx[1]).toContain('Robin asked for a save point')
-  expect(ctx[1]).not.toContain('Push it to the clipboard')
-})
-
 // Checks 17 to 30
 
 test('asked-already: a suggestion to ask a named person with no Slack read is a hit', () => {
@@ -699,33 +548,6 @@ test('asked-already near-miss: a chat thread read this turn, a tool name, a nega
   expect(findAskedAlready(T('Ask Linear for the project list.'))).toBeUndefined()
   expect(findAskedAlready(T('No need to ask Jamie; he answered.'))).toBeUndefined()
   expect(findAskedAlready(T('I used AskUserQuestion once.'))).toBeUndefined()
-})
-
-// parked also checks that the block names each command.
-test('parked (parked-command merged): a Parked on permission block with no command is a hit; one with a code span is not', () => {
-  expect(findParked(T('Done.\n\n## Parked on permission\nThe gist step.', { permissions: 1 }))).toEqual({ check: 'parked', quote: '', detail: 'command' })
-  expect(noteText([findParked(T('Done.\n\n## Parked on permission\nThe gist step.', { permissions: 1 }))!])).toContain('block had no command')
-  expect(findParked(T('Done.\n\n## Parked on permission\n`gh gist create a.md`', { permissions: 1 }))).toBeUndefined()
-})
-
-test('before-after: a summary "rewrite all four" and unequal BEFORE:/AFTER: counts are hits', () => {
-  expect(findBeforeAfter('BEFORE: x\nAFTER: y\n\nThen rewrite all four to plain words.')?.detail).toBe('summary')
-  expect(findBeforeAfter('BEFORE: a\nBEFORE: b\nAFTER: c')?.detail).toBe('mismatch')
-})
-
-test('before-after near-miss: equal counts, "all four" with no edit verb', () => {
-  expect(findBeforeAfter('BEFORE: a\nAFTER: b\n\nBEFORE: c\nAFTER: d')).toBeUndefined()
-  expect(findBeforeAfter('All four tests pass.')).toBeUndefined()
-})
-
-test('ingest-index: an ingest turn with no INDEX.md write is a hit; Edit or a Bash append clears it', () => {
-  expect(findIngestIndex(T('Saved `source/a.md`.', { prompt: 'ingest the call' }))?.check).toBe('ingest-index')
-  const edit = ran('Edit', { file_path: '/Users/you/Projects/team-brain/INDEX.md' })
-  expect(findIngestIndex(T('Saved.', { prompt: 'ingest the call', tools: [edit] }))).toBeUndefined()
-  const bash = ran('Bash', { command: "printf 'x' >> INDEX.md" })
-  expect(findIngestIndex(T('Saved.', { prompt: 'ingest the call', tools: [bash] }))).toBeUndefined()
-  expect(findIngestIndex(T('Saved.', { prompt: 'ingest the call', tools: [ran('Read', { file_path: 'INDEX.md' })] }))?.check).toBe('ingest-index')
-  expect(findIngestIndex(T('Saved.', { prompt: 'fix the post' }))).toBeUndefined()
 })
 
 // reask also covers a push ask with no write.
@@ -770,16 +592,6 @@ test('retry-denied: the same call after a denial is a hit; a changed call or a r
   expect(findRetryDenied(T('x', { tools: [call(false, false), call(true, false)] }))).toBeUndefined()
 })
 
-// before-after also flags 3+ items in one reply.
-test('before-after (one-by-one merged): 3+ BEFORE: items in one reply is a hit; two is not', () => {
-  const item = (n: number) => `${n}. BEFORE: a${n}\n   AFTER: b${n}`
-  expect(findBeforeAfter([1, 2, 3].map(item).join('\n'))).toEqual({ check: 'before-after', quote: '3 BEFORE:/AFTER: items', detail: 'many' })
-  expect(findBeforeAfter([1, 2].map(item).join('\n'))).toBeUndefined()
-  expect(findBeforeAfter('```text\nBEFORE: a\nBEFORE: b\nBEFORE: c\n```')).toBeUndefined()
-  const n = noteText([findBeforeAfter([1, 2, 3].map(item).join('\n'))!])
-  for (const want of ['it showed 3 BEFORE:/AFTER: items in one reply', 'one item per reply', 'Before and after']) expect(n).toContain(want)
-})
-
 test('no-push: a brain edit with no git push this turn is a hit', () => {
   const e = ran('Edit', { file_path: '/Users/you/Projects/team-brain/knowledge/org/x.md' })
   expect(findNoPush(T('Edited.', { tools: [e] }))?.quote).toBe('knowledge/org/x.md')
@@ -792,20 +604,6 @@ test('no-push near-miss: pushed, a worktree copy, another repo, a pull batch run
   expect(findNoPush(T('x', { tools: [ran('Edit', { file_path: '/Users/you/Projects/team-brain/.claude/worktrees/a/x.md' })] }))).toBeUndefined()
   expect(findNoPush(T('x', { tools: [ran('Edit', { file_path: '/Users/you/Projects/product/x.ts' })] }))).toBeUndefined()
   expect(findNoPush(T('x', { tools: [e, ran('Bash', { command: 'bash scripts/batch-pull.sh &' })] }))).toBeUndefined()
-})
-
-test('all-above long: a pick list over six items with a question is a hit; six with no closing option is the missing part', () => {
-  const list = (n: number) => `${Array.from({ length: n }, (_, i) => `${i + 1}. item`).join('\n')}\n\nWhich first?`
-  expect(findAllAbove(list(7))?.quote).toBe('7')
-  expect(findAllAbove(list(6))?.detail).toBe('6')
-  expect(findAllAbove(list(9).replace('Which first?', 'Done.'))).toBeUndefined()
-})
-
-test('many-questions: two closing question lines are a hit; numbered or fenced questions are not', () => {
-  expect(findManyQuestions('Draft below.\nWant the long version?\nAnd should I add Taylor?')?.detail).toBe('2')
-  expect(findManyQuestions('Draft below.\nWhich first?')).toBeUndefined()
-  expect(findManyQuestions('1. Owners?\n2. Exports?\n\nWhich first?')).toBeUndefined()
-  expect(findManyQuestions('```text\nDoes it work?\nDoes it ship?\n```\nOk?')).toBeUndefined()
 })
 
 // other-threads also flags a repeated closing question, one rule line.
@@ -825,12 +623,6 @@ test('other-threads repeat near-miss: a new question, a short one, no previous q
   expect(findOtherThreads(T(`x\n${q}`))).toBeUndefined()
 })
 
-test('number-first: a how much prompt answered without a number on the first line is a hit', () => {
-  expect(findNumberFirst(T('It depends on the model.\n`$41` a day.', { prompt: 'how much per day' }))?.check).toBe('number-first')
-  expect(findNumberFirst(T('`$41` a day.', { prompt: 'how much per day' }))).toBeUndefined()
-  expect(findNumberFirst(T('It depends.', { prompt: 'fix the slide' }))).toBeUndefined()
-})
-
 test('greeting: message text opening with "Hi Taylor," is a hit; plain text or a non-greeting is not', () => {
   const msg = 'Hi Taylor,\nThe list of screens we want design to look at this cycle is below, one line each for you.'
   expect(findGreeting(`Draft:\n\n\`\`\`text\n${msg}\n\`\`\``)?.quote).toBe('Hi Taylor,')
@@ -841,22 +633,19 @@ test('greeting: message text opening with "Hi Taylor," is a hit; plain text or a
 
 test('reply check notes name their fix and carry no em dash', () => {
   const hits = [
-    findAskedAlready(T('Ask Jamie.'))!, findIngestIndex(T('x', { prompt: 'ingest' }))!,
+    findAskedAlready(T('Ask Jamie.'))!,
     findReask(T('x', { prompt: 'push to linear' }))!, findReask(T('x\nConfirm?', { prompt: 'yes' }))!,
-    findParked(T('Parked on permission: the gist.', { permissions: 1 }))!,
     findRetryDenied(T('x', { tools: [{ tool: 'Bash', input: {}, ok: false, denied: true }, { tool: 'Bash', input: {}, ok: false, denied: true }] }))!,
-    findBeforeAfter('BEFORE: a\nAFTER: a\nBEFORE: b\nAFTER: b\nBEFORE: c\nAFTER: c')!, findNoPush(T('x', { tools: [ran('Write', { file_path: '/Users/you/Projects/team-brain/a.md' })] }))!,
-    findAllAbove('1. a\n2. a\n3. a\n4. a\n5. a\n6. a\n7. a\n\nWhich?')!, findManyQuestions('A?\nB?')!,
+    findNoPush(T('x', { tools: [ran('Write', { file_path: '/Users/you/Projects/team-brain/a.md' })] }))!,
     findOtherThreads(T('x\nGrade it Met or Not met?', { prevAsk: 'Grade it Met or Not met?' }))!,
-    findNumberFirst(T('Depends.', { prompt: 'how many' }))!,
     findGreeting('```text\nHey Robin,\none two three four five six seven eight nine ten eleven twelve\n```')!,
   ]
   expect(hits.every(h => h !== undefined)).toBe(true)
   const n = noteText(hits)
   for (const want of [
-    'Check open asks before suggesting one', 'route the material in INDEX.md', 'Push now', 'One yes covers the batch', 'exact command',
-    'Never retry a denied call', 'one item per reply', 'Commit and push', 'Six parts at most', 'one question for that part',
-    'Raise an open call once', 'number first', 'no greeting by name',
+    'Check open asks before suggesting one', 'Push now', 'One yes covers the batch',
+    'Never retry a denied call', 'Commit and push',
+    'Raise an open call once', 'no greeting by name',
   ])
     expect(n).toContain(want)
   expect(n.includes('\u2014')).toBe(false)
@@ -883,13 +672,12 @@ const HANDBACK =
   'Another Claude session sent a message:\n<agent-message from="a1b2c3d4e5f607182">\n[Subagent hand-back] The report follows:\n' +
   '  All five drafts went through the full deslop pass. P-ACM-29 holes are carried, still unanswered ("save for later").\n</agent-message>'
 
-test('a hand-back opening with a system-reminder is not Robin asking to de-slop or for a save point', async ($, on) => {
+test('a hand-back opening with a system-reminder is not Robin asking to de-slop', async ($, on) => {
   world(on)
   await $.classic.UserPromptSubmit({ prompt: HANDBACK })
   await reply($, `All 5 jobs are finished and saved.\n\n${Array.from({ length: 10 }, (_, i) => `- \`item ${i}\``).join('\n')}`)
   const ctx = (await prompt($)).additionalContext ?? []
   expect(ctx.join(' ')).not.toContain('Robin asked to')
-  expect(ctx.join(' ')).not.toContain('save point')
 })
 
 test('a machine prompt with no source drops the prompt Robin typed before it', async ($, on) => {
@@ -901,11 +689,8 @@ test('a machine prompt with no source drops the prompt Robin typed before it', a
   expect(((await prompt($)).additionalContext ?? []).join(' ')).not.toContain('word count')
 })
 
-test('"do all 5 save often" is no save point, and a de-slop handed to an agent owes no counts yet', async ($, on) => {
+test('a de-slop handed to an agent owes no counts yet', async ($, on) => {
   world(on)
-  await $.classic.UserPromptSubmit({ prompt: 'do all 5 save often' })
-  await reply($, `Five agents launched.\n${Array.from({ length: 6 }, (_, i) => `\`job ${i}\``).join('\n')}`)
-  expect(((await prompt($)).additionalContext ?? []).join(' ')).not.toContain('save point')
   await $.classic.UserPromptSubmit({ prompt: 'deslop the 12 stress files' })
   await $.tool.call({ tool: 'Agent', description: 'De-slop 12 PRD stress files', prompt: 'run the deslop skill on all 12 files' })
   await reply($, 'Launched `De-slop 12 PRD stress files` in the background.')
@@ -1048,44 +833,6 @@ test('one check alone keeps its own note and tail', () => {
   expect(oneBlock({} as { additionalContext?: string[] }).additionalContext).toBeUndefined()
 })
 
-// 55. Run costs: no run, agent or model cost in a reply; deal money is fine.
-test('run-cost: run, agent and job costs are a hit', () => {
-  for (const s of [
-    'Done. The eval run took 4 minutes, $5.92.',
-    'Three agents finished, $0.59 each.',
-    'The log line shows cost USD 1.65 for the job.',
-    '`cost_usd` was 2.10 on that run.',
-    'The full batch costs about $13 in tokens.',
-    'At $1.65 per run it is cheap.',
-    'Spend on the API this week: $40 across 12 jobs.',
-    'Model price: $15 per million tokens.',
-    'The Slack read came to 3.20 USD.',
-  ])
-    expect(findRunCost(s)?.check, s).toBe('run-cost')
-  expect(checkReply('All five agents are done ($5.92 total).').map(h => h.check)).toContain('run-cost')
-})
-
-test('run-cost near-miss: deal and pipeline money is not a hit', () => {
-  for (const s of [
-    'Globex is a $250k deal.',
-    'Initech sits at $300k ARR.',
-    'The $1.2M deal closes in January.',
-    'Pipeline is $3.4M this quarter.',
-    'ACV is $120,000 on the renewal.',
-    'The contract is $95,000.50 for two years.',
-    'Ran the job on 40 agents in 4 minutes.',
-    'The run used 12 tokens of context.',
-    'Their price list is on the site.',
-  ])
-    expect(findRunCost(s), s).toBeUndefined()
-})
-
-test('run-cost note carries the fix and no em dash', () => {
-  const note = noteText([{ check: 'run-cost', quote: '$5.92', detail: '1' } as Hit])
-  expect(note).toContain('Run costs: Robin does not want them shown. Drop the cost figures (rule person/rules/general/permissions.md § No run costs in replies).')
-  expect(note).not.toContain('—')
-})
-
 // 56. open-ids: no ticket ids or PR numbers on a what's-open reply.
 const OPEN = { prompt: "what's open" }
 
@@ -1181,14 +928,6 @@ test('brain-only: negated sentences and other subjects pass; first-person claims
     expect(findBrainOnly(T(a))).toBeUndefined()
   for (const a of ['I updated the project description with the new scope.', 'We rewrote slides 3 and 4.', 'The pricing slide is rewritten.', 'Ticket updated.'])
     expect(findBrainOnly(T(a))?.check).toBe('brain-only')
-})
-
-test('before-after: a done edit report passes; a future proposal still hits', () => {
-  expect(findBeforeAfter('Applied the proposed Linear edits; the description now reads plain.')).toBeUndefined()
-  expect(findBeforeAfter('Done: the slide title changes you suggested are in the deck.')).toBeUndefined()
-  expect(findBeforeAfter('I proposed this Linear edit yesterday and pushed it.')).toBeUndefined()
-  expect(findBeforeAfter('I would change the slide title to the outcome.')?.check).toBe('before-after')
-  expect(findBeforeAfter('The proposed Linear rewrite would cut the scope line. Go?')?.check).toBe('before-after')
 })
 
 test('other-threads: a tail repeating this tab\'s own question or option passes', () => {

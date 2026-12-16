@@ -5,8 +5,7 @@
 
 import { brainName, brainRoots as dataBrainRoots, gateKeys, isGenerated } from '../data'
 import { strings } from '../shared/brain-config'
-
-const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+import { escapeRx as esc } from '../shared/checks'
 
 export const slash = (p: string) => p.replace(/\\/g, '/')
 
@@ -19,19 +18,7 @@ export const brainTree = (): string => String.raw`${esc(brainName())}(?:\/\.clau
 const brainSeg = (): RegExp => new RegExp(`/${esc(brainName())}/`, 'i')
 
 // An absolute, normalised path: ~ expanded, relative paths against cwd, . and .. resolved.
-export function norm(p: string, cwd: string | null, home: string): string | null {
-  let x = p.replace(/\\/g, '/')
-  if (x === '~' || x.startsWith('~/')) x = home + x.slice(1)
-  const abs = x.startsWith('/') || /^[A-Za-z]:\//.test(x) ? x : cwd ? `${cwd.replace(/\\/g, '/')}/${x}` : null
-  if (!abs) return null
-  const parts: string[] = []
-  for (const seg of abs.split('/')) {
-    if (seg === '' || seg === '.') continue
-    if (seg === '..') parts.pop()
-    else parts.push(seg)
-  }
-  return /^[A-Za-z]:$/.test(parts[0] ?? '') ? parts.join('/') : `/${parts.join('/')}`
-}
+export { norm } from '../shared/brain-config'
 
 // --- Archives ---------------------------------------------------------------------------------
 // Archives live under one top-level archive/ folder, drafts in archive/drafts/YYYY-MM/<slug>/.
@@ -109,7 +96,7 @@ export function isNotesFile(filePath: string, cwd: string | null): boolean {
   return brainName() !== '' && new RegExp(String.raw`(^|\/)${brainTree()}$`, 'i').test(m[1]!)
 }
 
-/** done-log: knowledge/org/done-log.md, written only by scripts/build-done-log.py (any machine, any clone). */
+/** done-log: the file config generatedFiles names with id done-log, written only by the script its `by` names (any machine, any clone). No such row: no done log, no check. */
 export const isDoneLog = (path: string): boolean => isGenerated('done-log', slash(path))
 
 /** source-links: the path under source/ of a .md (e.g. "source/adhoc/x.md"). */
@@ -242,9 +229,9 @@ export const PATH_RULES: readonly PathRule[] = [
     },
   },
   {
-    rule: 'archive-links, archive-work-log',
+    rule: 'archive-links, archive-log',
     module: 'archive-check',
-    does: 'after a move of drafts/ into archive/drafts/ (or drafts-archive/), lists brain files that still name it; after an archiving commit, asks for the work-log line',
+    does: 'after a move of drafts/ into archive/drafts/ (or drafts-archive/), lists brain files that still name it; after an archiving commit, asks for the dated line in archive/README.md § Log',
     paths: 'a mv, git mv or Move-Item from <brain>/drafts/ into <brain>/archive/',
     covers: p => isArchivePath(p),
     sample: 'archive/drafts/2026-11/2026-11-01-x/README.md',
@@ -253,7 +240,7 @@ export const PATH_RULES: readonly PathRule[] = [
   {
     rule: 'decision-schema',
     module: 'schema-check',
-    does: 'warns on a decision file missing Status, Date or reverse sections, a bad Status, or untagged evidence',
+    does: 'warns on a decision file with no Reopen if section (the provenance hook blocks on State, When and source tags)',
     paths: '<brain>/decisions/**/*.md (not INDEX.md, _SCHEMA.md, README.md)',
     covers: (p, roots) => decisionRel(p, roots) !== undefined,
     sample: 'decisions/2026-11-04-x.md',
@@ -298,7 +285,7 @@ export const PATH_RULES: readonly PathRule[] = [
   {
     rule: 'done-log-by-script',
     module: 'done-log',
-    does: 'denies an Edit, Write or shell write of the done log; scripts/build-done-log.py writes it',
+    does: 'denies an Edit, Write or shell write of the done log; the script config generatedFiles names writes it (off with no done-log row)',
     paths: '<brain>/knowledge/org/done-log.md',
     covers: p => isDoneLog(p),
     sample: 'knowledge/org/done-log.md',

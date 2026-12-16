@@ -12,6 +12,8 @@ Sources: [two thresholds, a middle band of its own](https://docs.typesafe.ai/pat
 | Unclear | Not clear enough to file, not clear enough to drop | Park it, then ask the owner the gate question |
 | Drop it | Clearly not the owner's, not product work, or noise | Nothing filed ([mentions rule](./mentions-are-the-signal.md)) |
 
+A classification table (yes, no, which tier) gets a separate "Don't know" column for items with no evidence, never a forced guess.
+
 ## Deciding
 
 1. Retrieve first (AGENTS.md § Look before you ask): search the brain for the missing piece
@@ -39,8 +41,7 @@ Unclear covers:
 - Asking someone is a chat write
 - COMPANY.md § Write gates applies
 - Nothing is sent without the owner's yes
-- Batch every gate question at the end of the run, in one block
-- Never ask one per item mid-run
+- Gate questions follow PERSONAL.md § Replies, the `Owner calls timing:` row (default `all together at the end`)
 - Background agents never ask or send: they park and report the lines
 - The chat tool is COMPANY.md § Work tools, row "Team chat"
 - Team chat is `none`: skip the offer; the item stays parked

@@ -15,7 +15,7 @@ Worked example: [`examples.md`](./examples.md).
 | Ask | Reads |
 | --- | --- |
 | full (default) | All three below |
-| decisions | The last 10 decisions |
+| decisions | Decisions since the `Last reviewed:` line in `strategy.md`; no date: the last 10 |
 | signals | The last 14 days of `source/` and `notes/`, plus `knowledge/users/insights.md` |
 | market | Competitor files changed in the last 30 days (`git log --since`) |
 
@@ -43,7 +43,7 @@ Worked example: [`examples.md`](./examples.md).
    - Changes a decision
 6. **Close the loop.** Check each existing tension's evidence in `strategy.md`.
    - Resolved or stale: list it as a candidate to close; never close it
-7. **Write the report** `drafts/<date>-strategy-check.md` in the shape below. Run `/deslop` on it.
+7. **Write the report** `drafts/<date>-strategy-check.md` in the shape below. Run `/deslop` on it when PERSONAL.md § Writing taste sets De-slop to always (the default); on ask: only when the owner asks.
 8. **Reply** with the clauses under pressure, worst first, one line each
    - Close with: "Should I make any of these edits to the strategy? Say which, or none."
 9. **Learn.** Log the owner's answers per [`../_learn.md`](../_learn.md).
@@ -84,10 +84,12 @@ Strategy last reviewed: <date or "not stated">. Scope: <full | decisions | signa
 - A decision right on its evidence stays right as a record, even after the world moves
 - Never resolve a tension or change a decision's status in this run
 
-## Known problems
+## What went wrong before, and the fix
 
-- An empty or template `strategy.md` gives nothing to check against: say so, offer `roadmap` build steps 2 and 3
-- Many signals point at one clause and look like a trend. Count independent sources, not mentions.
+| Problem | Fix |
+| --- | --- |
+| An empty or template `strategy.md` gave nothing to check against | Say so; offer `roadmap` build steps 2 and 3 |
+| Many signals pointed at one clause and looked like a trend | Count independent sources, not mentions |
 
 ## Learn and improve
 

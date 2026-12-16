@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, PluginOptions, Register } from 'claude-code'
 
 import type { SaveCheckRepo, SaveCheckState } from '../types'
-import { hintIfMissing, loadConfig } from './brain-config'
+import { hintIfMissing, loadConfig } from './shared/brain-config'
 
 // The PM Brain copy of save-check: the repo list starts with brainRoot from
 // brain.config.json, then any extra repos set in the plugin's options. With

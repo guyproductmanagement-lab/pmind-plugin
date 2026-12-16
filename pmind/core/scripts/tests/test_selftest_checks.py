@@ -925,7 +925,7 @@ class ShareCopyTest(unittest.TestCase):
 
 
 class StructureLinksTest(unittest.TestCase):
-    """structure: a link into what core/scripts/install.py leaves out of a brain points at the engine clone."""
+    """structure: every link resolves, a manifest exclude included."""
 
     def setUp(self):
         self.root = Path(tempfile.mkdtemp())
@@ -942,21 +942,13 @@ class StructureLinksTest(unittest.TestCase):
         p.parent.mkdir(exist_ok=True, parents=True)
         p.write_text(text, encoding="utf-8")
 
-    def test_installed_brain_counts_engine_links_and_fails_the_rest(self):
-        code, out = run("structure", "--root", str(self.root))
-        self.assertEqual(code, sc.FAIL, out)
-        self.assertIn("(4 into the engine clone only), 2 problems", out)
-        self.assertIn("docs/a.md:1: broken link ../nope.md", out)
-        self.assertIn("docs/a.md:1: broken link ../local/folders.md", out)
-        self.assertNotIn("broken link examples", out)
-
-    def test_engine_checks_every_link(self):
-        (self.root / "core" / "mods").mkdir(parents=True)
+    def test_every_link_is_checked(self):
         code, out = run("structure", "--root", str(self.root))
         self.assertEqual(code, sc.FAIL, out)
         self.assertIn("README.md:1: broken link examples/README.md", out)
         self.assertIn("README.md:1: broken link CONTRIBUTING.md", out)
-        self.assertNotIn("engine clone only", out)
+        self.assertIn("docs/a.md:1: broken link ../nope.md", out)
+        self.assertIn("6 problems", out)
 
 
 class ScriptsReadmeTest(unittest.TestCase):

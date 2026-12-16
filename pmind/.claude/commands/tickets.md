@@ -12,7 +12,8 @@ Input: the PRD that passed `stress`, at `knowledge/product/specs/<slug>.md` ([`_
 1. **Load.** Read the lessons file in § Learn and improve when it exists, [`core/rules/ticket-writing.md`](../../core/rules/ticket-writing.md) and [`core/templates/issue.md`](../../core/templates/issue.md).
    - The PRD in full
    - COMPANY.md § Work tools, § Ticket defaults (with its `Jira project key:` and `Issue type:` lines), § Ticket prefixes and § Write gates
-   - The kickoff post, when there is one ([`core/templates/kickoff.md`](../../core/templates/kickoff.md)), for its Milestones line
+   - The kickoff post, when there is one ([`core/templates/kickoff.md`](../../core/templates/kickoff.md)), for its Milestones line. No kickoff yet: offer the pre-kickoff chat post from [`core/templates/kickoff-brief.md`](../../core/templates/kickoff-brief.md), filled from the PRD into `drafts/`
+   - COMPANY.md § Ticket defaults, the `Issues under a project:` row says `engineers write them`: run steps 2 and 3, skip step 4, draft only the container (description and milestones) in step 6, and write only it in step 7 ([`core/rules/ticket-writing.md`](../../core/rules/ticket-writing.md)). `the brain drafts them` (default, or no row): go on
 2. **Stress first.** `sha256sum` the PRD; the stress run log needs a `prd` line with that sha and result `pass` ([`runs.md`](../../core/skills/stress/runs.md) § Line format).
    - A `holes open` line, no line, or the text changed since: run [`stress`](../../core/skills/stress/SKILL.md) first, unless the owner says skip
    - Ticket-tool project input: save its live text to a file and hash that
@@ -36,11 +37,11 @@ Input: the PRD that passed `stress`, at `knowledge/product/specs/<slug>.md` ([`_
    - GitHub: issues with one label named after the project; milestones as GitHub milestones
    - Fields come from COMPANY.md § Ticket defaults; a field set nowhere stays unset
    - Fields on the write gate's "Never add to a ticket or project without being asked" line are left out
-6. **Draft list.** Save it to `drafts/<YYYY-MM-DD>-<slug>-tickets.md` with front matter `kind: ticket`, run `/deslop` on it, then `core/scripts/ship.py <draft list> --kind ticket`. Fix what blocks; exit 0 is the receipt
+6. **Draft list.** Save it to `drafts/<YYYY-MM-DD>-<slug>-tickets.md` with front matter `kind: ticket`, run `/deslop` on it when PERSONAL.md § Writing taste sets De-slop to always (the default; on ask: only when the owner asks), then `core/scripts/ship.py <draft list> --kind ticket`. Fix what blocks; exit 0 is the receipt
    - An issue line the PRD does not hold is new scope: cut it, or send the PRD back to `stress`
    - Show it to the owner: one block per issue, grouped by epic, project or milestone
    - Issues found in step 3 are marked "exists"
-7. **Write, only on the owner's yes** (COMPANY.md § Write gates). The container first, then each issue linked to it
+7. **Write, only on the owner's yes** (COMPANY.md § Write gates). The container first, then each issue linked to it. No assignee on issues split from a PRD. (The `Assignee on tickets the owner asks for:` row governs a single ticket the owner asks for, per [`core/rules/ticket-writing.md`](../../core/rules/ticket-writing.md).)
    - Re-read each one live; only the re-read counts
    - After 2 failed saves, stop and tell the owner
    - Write the created IDs back the same turn: the feature file § Related files, on its PRD line, `, issues <IDs>`; and the Linked cell of each open row in `knowledge/gtm/promises.md` whose Linked names this feature file, with the IDs of the issues that do the promised work
@@ -48,10 +49,10 @@ Input: the PRD that passed `stress`, at `knowledge/product/specs/<slug>.md` ([`_
 
 ## Limits
 
-- Never writes before the owner's yes; one yes covers this PRD's issues for the session
+- Never writes before the owner's yes; one yes covers what COMPANY.md § Write gates, the `One yes covers:` row, sets (default: the write it was given for)
 - Never edits the PRD; a hole found while splitting goes back to `stress`
 - Never moves, closes or rewrites an issue that already exists
 
 ## Learn and improve
 
-Lessons: `<brain>/.claude/commands/lessons/tickets.md`. Loop: [`core/skills/_learn.md`](../../core/skills/_learn.md).
+Lessons: the lessons file in this command's Skill rules row (COMPANY.md or PERSONAL.md § Skill rules), else `<brain>/.claude/commands/lessons/tickets.md`. Loop: [`core/skills/_learn.md`](../../core/skills/_learn.md).

@@ -9,7 +9,7 @@ export const stopCheck = { ran: false }
 // The block tier: 5 checks (open-ids being the what's-open twin of the bare ticket id) plus
 // draft-receipt. Every other check warns: hard blocks are only for sends, writes and private files. Ids: a code hit's `check`, and for the word
 // rows 'em-dash' (group reply), 'spaced-hyphen' (em-dash group spaced-hyphen) and 'banned-word'
-// (vocab-ruled-out rows with reply: block). tiers.test.ts holds this list and the rows to it.
+// (never-words rows with reply: block; vocab-ruled-out is kept as an alias). tiers.test.ts holds this list and the rows to it.
 export const BLOCK_TIER: ReadonlySet<string> = new Set([
   'em-dash',
   'spaced-hyphen',
@@ -24,12 +24,10 @@ export const blocks = (id: string): boolean => BLOCK_TIER.has(id)
 /** The BLOCK_TIER id of a checks.json hit (row id and group). */
 export function tierIdOf(id: string, group: string): string {
   if (id === 'em-dash') return group === 'spaced-hyphen' ? 'spaced-hyphen' : 'em-dash'
-  if (id === 'vocab-ruled-out') return 'banned-word'
+  if (id === 'never-words' || id === 'vocab-ruled-out') return 'banned-word'
   if (id === 'bare-ticket-id') return 'bare ticket id'
   return id
 }
-
-export type TierNotes = { block: string[]; warn: string[] }
 
 const TAIL = /\s*(?:Do it right from the next reply)?[;,.]?\s*do not apologise or re-send the last reply over it\.\s*$/i
 

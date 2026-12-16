@@ -1,7 +1,8 @@
 import type { ModelCompleteResult, On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
-import { isHarnessTitle } from '../hooks/register'
+import { DEFAULT_MODEL, isHarnessTitle, readOptions } from '../hooks/register'
+import { titleFeedback, withCorrection } from '../hooks/title-feedback'
 import { titleRules } from '../hooks/title-rules'
 import { resetConfigCache } from '../hooks/shared/brain-config'
 
@@ -46,7 +47,7 @@ const world = (
   })
   on('fs.read', (_, e) => {
     const p = norm(e.path)
-    if (p !== CONFIG_PATH && !p.endsWith('/.claude/pm-brain.json') && !p.includes('/.claude/mod-fires/')) w.reads.push(p)
+    if (p !== CONFIG_PATH && !p.endsWith('/.claude/pm-brain.json') && !p.includes('/.pm-brain/mod-fires/')) w.reads.push(p)
     if (!(p in files)) throw new Error('ENOENT')
     return { value: files[p]! }
   })
@@ -393,7 +394,7 @@ test('a lost Haiku ask (timer dropped by a reload) does not freeze the title: th
 
 const fires = (w: World) =>
   Object.entries(w.files)
-    .filter(([k]) => k.includes('/.claude/mod-fires/'))
+    .filter(([k]) => k.includes('/.pm-brain/mod-fires/'))
     .flatMap(([, v]) => v.trim().split('\n').map(l => JSON.parse(l)))
 
 // The shape of the brain's titles file: front matter, other sections around the rules section.
@@ -458,13 +459,14 @@ test('Haiku reads the file config titles.rulesFile names, cut to examplesKept', 
   expect(prompt).not.toContain('skill step')
 })
 
-test('no brain.config.json: the session is still titled, Haiku gets no rules', async ($, on) => {
+test('no brain.config.json: the session is still titled, Haiku gets the seed rules', async ($, on) => {
   const w = world(on, answered('Title Here'), { config: null })
   const first = await $.classic.UserPromptSubmit({ prompt: 'research the billing page', source: 'user' })
   expect(first.sessionTitle).toBe('research the billing')
   await w.clock.settle()
-  expect(w.reads).toEqual([])
-  expect(w.asks[0]!.prompt).not.toContain('Session title rules')
+  expect(w.reads).toEqual([DEFAULT_RULES])
+  expect(w.asks[0]!.prompt).toContain('# Session title rules')
+  expect(w.asks[0]!.prompt).toContain('Vector DB Research')
   expect((await $.classic.UserPromptSubmit({ prompt: 'next', source: 'user', session_title: 'research the billing' })).sessionTitle).toBe('Title Here')
 })
 
@@ -497,4 +499,123 @@ test('a changed title at the 5-prompt mark logs one retitle fire', async ($, on)
   await w.clock.settle()
   expect((await $.classic.UserPromptSubmit({ prompt: 'p6', source: 'user', session_title: 'Title A' })).sessionTitle).toBe('Title B')
   expect(fires(w).map(l => [l.check, l.answer])).toEqual([['retitle', 'allow']])
+})
+
+// ---------------------------------------------------------------- ported from a mods repo
+
+const DEFAULT_RULES = `${HOME}/.claude/auto-title/titles.md`
+
+test('config with no titles.rulesFile: Haiku gets the default file when it exists, the seed when not', async ($, on) => {
+  const w = world(on, answered('Title Here'), { config: { brainRoot: '.' } })
+  w.files[DEFAULT_RULES] = '# Session title rules\n- My own rule.'
+  await $.classic.UserPromptSubmit({ prompt: 'research the billing page', source: 'user' })
+  await w.clock.settle()
+  expect(w.reads).toEqual([DEFAULT_RULES])
+  expect(w.asks[0]!.prompt).toContain('- My own rule.')
+  expect(w.asks[0]!.prompt).not.toContain('Vector DB Research')
+})
+
+test('option model: every ask goes to that model; unset or blank: the default', async ($, on) => {
+  expect(readOptions(undefined)).toEqual({ model: DEFAULT_MODEL, learnFromComments: true })
+  expect(readOptions({ model: '  ', learnFromComments: 'off' })).toEqual({ model: DEFAULT_MODEL, learnFromComments: false })
+  expect(readOptions({ model: 'claude-sonnet-x', learnFromComments: false })).toEqual({ model: 'claude-sonnet-x', learnFromComments: false })
+  expect(DEFAULT_MODEL).toBe('claude-haiku-5-5')
+})
+
+test('option model reaches the ask', { options: { model: 'claude-other-1' } }, async ($, on) => {
+  const w = world(on, answered('Title Here'))
+  await $.classic.UserPromptSubmit({ prompt: 'research the billing page', source: 'user' })
+  await w.clock.settle()
+  expect(w.asks.map(a => a.model)).toEqual(['claude-other-1'])
+})
+
+test('titleFeedback: names, keeps and judgements of the session title; other titles and code are not caught', () => {
+  expect(titleFeedback('the title should be Search Revamp')).toEqual({ kind: 'name', title: 'Search Revamp' })
+  expect(titleFeedback('rename the session to "Billing Fix" please')).toEqual({ kind: 'name', title: 'Billing Fix' })
+  expect(titleFeedback('title should be Search Revamp, not ranking')).toEqual({ kind: 'name', title: 'Search Revamp' })
+  expect(titleFeedback('keep the title')).toEqual({ kind: 'keep' })
+  expect(titleFeedback('the title keeps changing')).toEqual({ kind: 'keep' })
+  expect(titleFeedback('bad title, it should name the search feature')).toEqual({ kind: 'judge' })
+  expect(titleFeedback('the title should be shorter')).toEqual({ kind: 'judge' })
+  expect(titleFeedback('the title should say the project')).toEqual({ kind: 'judge' })
+  expect(titleFeedback('the title is too long')).toEqual({ kind: 'judge' })
+  expect(titleFeedback('the page title is wrong')).toBeUndefined()
+  expect(titleFeedback('the name is wrong in config.ts')).toBeUndefined()
+  expect(titleFeedback('this reply is too long')).toBeUndefined()
+  expect(titleFeedback('rename it to fooBar')).toBeUndefined()
+})
+
+test('withCorrection: adds the heading once, quotes the comment verbatim, skips a repeat', () => {
+  const one = withCorrection('# Session title rules\n- Two words.\n', 'bad title\nreally', 'Old', '2026-12-09')!
+  expect(one).toBe('# Session title rules\n- Two words.\n\n## Session title corrections\n\n- 2026-12-09, title was "Old":\n  > bad title\n  > really\n')
+  expect(withCorrection(one, 'bad title\nreally', 'Old', '2026-12-10')).toBeUndefined()
+  const two = withCorrection(one, 'keep the title', '', '2026-12-10')!
+  expect(two).toBe(`${one}- 2026-12-10:\n  > keep the title\n`)
+})
+
+test('titleRules: a corrections section after the rules section is read too', () => {
+  const text = '## Other\nx\n\n## Session title rules\n- Two words.\n\n## Unrelated\ny\n\n## Session title corrections\n\n- 2026-12-09:\n  > bad title\n'
+  expect(titleRules(text)).toBe('## Session title rules\n- Two words.\n\n## Session title corrections\n\n- 2026-12-09:\n  > bad title')
+})
+
+test('"the title should be X": X is set now, kept for good, saved to the rules file, not counted toward the 5', async ($, on) => {
+  const w = replies(on, ['Ranking Look', 'Other Title'])
+  await $.classic.UserPromptSubmit({ prompt: 'look into the search results ranking', source: 'user' })
+  await w.clock.settle()
+  expect((await $.classic.UserPromptSubmit({ prompt: 'check scores', source: 'user', session_title: 'look into the' })).sessionTitle).toBe('Ranking Look')
+  const res = await $.classic.UserPromptSubmit({ prompt: 'the title should be Search Revamp', source: 'user', session_title: 'Ranking Look' })
+  expect(res.sessionTitle).toBe('Search Revamp')
+  expect(w.files[RULES_PATH]).toMatch(/\n## Session title corrections\n\n- \d{4}-\d\d-\d\d, title was "Ranking Look":\n {2}> the title should be Search Revamp\n$/)
+  expect(fires(w).map(l => [l.check, l.answer, l.detail])).toEqual([['feedback', 'allow', 'saved']])
+  for (const p of ['p3', 'p4', 'p5']) await $.classic.UserPromptSubmit({ prompt: p, source: 'user', session_title: 'Search Revamp' })
+  await w.clock.settle()
+  expect(w.asks.length).toBe(1) // the comment did not count: no 5-prompt ask, and the hand title is locked
+  expect((await $.classic.UserPromptSubmit({ prompt: 'p6', source: 'user', session_title: 'Search Revamp' })).sessionTitle).toBeUndefined()
+})
+
+test('a judged title asks Haiku again for a different title, with the saved comment in the rules', async ($, on) => {
+  const w = replies(on, ['Ranking Look', 'Search Ranking Research'])
+  await $.classic.UserPromptSubmit({ prompt: 'look into the search results ranking', source: 'user' })
+  await w.clock.settle()
+  await $.classic.UserPromptSubmit({ prompt: 'check scores', source: 'user', session_title: 'look into the' })
+  const res = await $.classic.UserPromptSubmit({ prompt: 'bad title, it should name the search feature', source: 'user', session_title: 'Ranking Look' })
+  expect(res.sessionTitle).toBeUndefined()
+  await w.clock.settle()
+  expect(w.asks.length).toBe(2)
+  expect(w.asks[1]!.prompt).toContain('The user rejected the title "Ranking Look"')
+  expect(w.asks[1]!.prompt).toContain('> bad title, it should name the search feature')
+  expect((await $.classic.UserPromptSubmit({ prompt: 'go on', source: 'user', session_title: 'Ranking Look' })).sessionTitle).toBe('Search Ranking Research')
+})
+
+test('"keep the title" locks a title the mod set: the 5-prompt mark asks nothing', async ($, on) => {
+  const w = replies(on, ['Title A', 'Title B'])
+  await $.classic.UserPromptSubmit({ prompt: 'one two three four', source: 'user' })
+  await w.clock.settle()
+  await $.classic.UserPromptSubmit({ prompt: 'p2', source: 'user', session_title: 'one two three' })
+  await $.classic.UserPromptSubmit({ prompt: 'keep the title', source: 'user', session_title: 'Title A' })
+  for (const p of ['p3', 'p4', 'p5']) await $.classic.UserPromptSubmit({ prompt: p, source: 'user', session_title: 'Title A' })
+  await w.clock.settle()
+  expect(w.asks.length).toBe(1)
+  expect(w.files[RULES_PATH]).toContain('  > keep the title')
+})
+
+test('no titles.rulesFile: a comment starts the default rules file from the seed', async ($, on) => {
+  const w = world(on, answered('Title Here'), { config: null })
+  await $.classic.UserPromptSubmit({ prompt: 'research the billing page', source: 'user' })
+  await w.clock.settle()
+  await $.classic.UserPromptSubmit({ prompt: 'the title should be Billing Research', source: 'user', session_title: 'research the billing' })
+  expect(w.files[DEFAULT_RULES]).toContain('Vector DB Research')
+  expect(w.files[DEFAULT_RULES]).toContain('## Session title corrections\n\n')
+  expect(w.files[DEFAULT_RULES]).toContain('  > the title should be Billing Research\n')
+})
+
+test('learnFromComments off: a comment on the title is an ordinary prompt and nothing is written', { options: { learnFromComments: false } }, async ($, on) => {
+  const w = replies(on, ['Ranking Look'])
+  await $.classic.UserPromptSubmit({ prompt: 'look into the search results ranking', source: 'user' })
+  await w.clock.settle()
+  await $.classic.UserPromptSubmit({ prompt: 'check scores', source: 'user', session_title: 'look into the' })
+  const res = await $.classic.UserPromptSubmit({ prompt: 'the title should be Search Revamp', source: 'user', session_title: 'Ranking Look' })
+  expect(res.sessionTitle).toBeUndefined()
+  expect(w.files[RULES_PATH]).toBe(RULES)
+  expect(fires(w)).toEqual([])
 })

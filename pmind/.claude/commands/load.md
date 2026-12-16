@@ -46,13 +46,13 @@ Brain: <brain>. Read <brain>/.claude/commands/load.md § Recurring reads and <br
 First, only when the brain has an origin remote: git fetch -q origin && git merge --ff-only origin/<branch> (never git pull, never upstream). If the row's last run is now today, stop and report "already run today".
 Cover everything since its last run, <date>. Write only the files that row names, then set its last run to today.
 No clear home for an item: park it per <brain>/core/rules/unclear-items.md § Park it. Never ask anyone or send.
-Commit only those files by path: git commit -m "<read> <today>" -- <paths>. Never git commit -a. Never stash, checkout, restore or reset.
+Commit only those files by path: git commit -m "<read> <today>" -- <paths>. Never git commit -a. Never stash, checkout, restore, reset or clean.
 Report: new items for the owner, one line each (who, what they asked, where it was filed). Then the unclear lines you parked.
 ```
 
 ## Silent edits
 
-When the owner changes a de-slopped text before sending it, each change is a writing rule they never said. Pending: receipts from the last 14 days (one file per draft `core/scripts/ship.py` passed) whose `reader` is not the owner, a deck or a README, and whose sha is not under `## Compared receipts` in `<brain>/.claude/commands/lessons/deslop.md`. One background `research` agent per 10 receipts.
+When the owner changes a de-slopped text before sending it, each change is a writing rule they never said. Pending: receipts from the last 14 days (one file per draft `core/scripts/ship.py` passed) whose `reader` is not the owner, a deck or a README, and whose sha is not under `## Compared receipts` in the deslop lessons file (the `deslop` Skill rules row, else `<brain>/.claude/commands/lessons/deslop.md`). One background `research` agent per 10 receipts.
 
 - Find the sent version read-only: the owner's chat post after the receipt date, by a run of 4 to 6 distinctive words (fold curly quotes, ignore lost bold); a ticket by its title, compared only with its text from the day it was posted
 - Diff word by word. Each cut or swap is one lessons line with source "silent edit", both versions quoted. Numbers, names, ids and cuts over 6 words are content: leave them out. Then add the sha under `## Compared receipts`; not found stays pending
@@ -63,15 +63,15 @@ You are a subagent. Do not load the brain AGENTS.md or INDEX.md. Em dashes per P
 Brain: <brain>. Read <brain>/.claude/commands/load.md § Silent edits and follow it.
 First, only when the brain has an origin remote: git fetch -q origin && git merge --ff-only origin/<branch> (never git pull, never upstream).
 Your receipts, and only these: <up to 10 shas>. Search for every one before reporting.
-Commit only <brain>/.claude/commands/lessons/deslop.md by path. Never git commit -a. Never stash, checkout, restore or reset.
+Commit only the deslop lessons file by path. Never git commit -a. Never stash, checkout, restore, reset or clean.
 Report one line: receipts compared, edits logged, skipped and why, and each receipt not found.
 ```
 
 ## Notes
 
-- `/load` commits only what the reads, silent edits and done-log write, each by path, never `-a`; it pushes only to `origin`, never to `upstream`
+- `/load` commits only what the reads, silent edits and done-log write, each by path, never `-a`; it pushes only to `origin`, never to `upstream`, and only when PERSONAL.md § Commits, the `Push after commit:` row, is `to origin when it exists` (default)
 - Background by default: work that takes more than a moment runs in the background and control comes back to the owner; work that needs a login or a decision runs in the foreground, said in one line
 
 ## Learn and improve
 
-Lessons: `<brain>/.claude/commands/lessons/load.md`. Loop: [`core/skills/_learn.md`](../../core/skills/_learn.md).
+Lessons: the lessons file in this command's Skill rules row (COMPANY.md or PERSONAL.md § Skill rules), else `<brain>/.claude/commands/lessons/load.md`. Loop: [`core/skills/_learn.md`](../../core/skills/_learn.md).

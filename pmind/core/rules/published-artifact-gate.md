@@ -12,7 +12,7 @@ Banned in rendered output:
 - Process talk: draft, WIP, audience, purpose, goal of this doc, methodology asides, "how this was built"
 - Assistant voice: "I've updated", "let me know", "hope this helps", "as requested", any mention of AI authorship
 - Reviewer residue: TODO, TBD, placeholder, "confirm with", bracketed notes meant for the owner
-- Internal names: people's first names as labels or possessives, the company's internal role names. Use the role or the team.
+- Internal names: when COMPANY.md § People and roles sets "Name the team, never a person" to yes, no people's names as labels or possessives and no internal role names; use the role or the team.
 
 No length or informality carve-out.
 

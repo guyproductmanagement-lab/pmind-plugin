@@ -78,20 +78,11 @@ export const LOCK_KEYS: Record<string, string[]> = {
   'eng-edit': ['repos.readOnly'],
   'eng-bash': ['repos.readOnly'],
   'eng-gh': ['gate.engRepos'],
-  'prod-aws': ['gate.prodWords'],
   'prod-cluster': ['gate.prodWords'],
   'personal-data-delete': ['private.personalData|private.personalDataWords'],
-  'cpu-priority-only': ['gate.cpuCap'],
   'stage-all': ['repos.history'],
-  'hub-index-edit': ['generatedFiles', 'gate.hub.source'],
-  'hub-index-bash': ['generatedFiles', 'gate.hub.source'],
-  'hub-button-script': ['gate.hub.addButton'],
-  'hub-workflow-new': ['generatedFiles'],
-  'hub-workflow-bash': ['generatedFiles'],
-  'pull-batch-git': ['gate.pullBatch'],
   'staging-write': ['repos.codeStaging'],
   'staging-bash': ['repos.codeStaging', 'gate.staging.exempt'],
-  'review-channel': ['gate.closedChannels'],
 }
 
 function at(config: Config, path: string): unknown {

@@ -12,12 +12,12 @@ export const FAN_OUT_TOOLS: ReadonlySet<string> = new Set(['Agent', 'Workflow', 
 
 export type Settings = { threshold: number; block: boolean; agentTypes: string[] }
 
-/** fanOut.threshold (0 turns it off, a bad value takes 8), fanOut.block (default on), agentTypes. */
+/** fanOut.threshold (0 turns it off, a bad value takes 8), fanOut.block (default off), agentTypes. */
 export function settings(config: Record<string, unknown>): Settings {
   const f = section(config, 'fanOut')
   const t = f.threshold
   const threshold = typeof t === 'number' && Number.isFinite(t) && t >= 0 ? Math.floor(t) : DEFAULT_THRESHOLD
-  return { threshold, block: f.block !== false, agentTypes: strings(config.agentTypes) }
+  return { threshold, block: f.block === true, agentTypes: strings(config.agentTypes) }
 }
 
 // Per session; a hot reload starts the count over, which is harmless.

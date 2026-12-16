@@ -5,7 +5,7 @@ import { isDoneLog, norm } from './paths'
 import { bashTargets, psTargets } from './preserve'
 export { isDoneLog } from './paths'
 
-// The done log is built weekly from git and the ticket tool by a script, never by hand. So knowledge/org/done-log.md is written only by scripts/build-done-log.py.
+// The done log is built from git by a script, never by hand. So the file config generatedFiles names with id done-log is written only by the script its `by` names; with no such row the check is off.
 // Denies an Edit, Write or MultiEdit of it, and a Bash or PowerShell call that writes it
 // (> and >> redirects, sed -i, perl -i, tee, truncate, rm, mv or cp onto it, Set-Content,
 // Add-Content, Out-File and the rest psTargets reads). Reads (cat, grep, Read) pass, and so does

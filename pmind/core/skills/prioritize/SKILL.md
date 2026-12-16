@@ -1,7 +1,7 @@
 ---
 name: prioritize
 description: >-
-  Score a list of candidates (features, bets, asks, the owner's own tasks) with one simple method, sort the owner's own time with LNO, and record the pick as a decision in decisions/ for sign-off. Use for "prioritize", "rank these", "what first", "score the backlog", "which bet", "what should I work on", "LNO", "log the decision", "decide", "record this call". Not for: ranking roadmap themes (use roadmap); listing what waits on the owner right now (use whats-open).
+  Score a list of candidates (features, bets, asks, the owner's own tasks) with one simple method, sort the owner's own time with LNO, and record the pick as a decision in decisions/ for sign-off. Use for "prioritize", "rank these", "what first", "score the backlog", "which bet", "what should I work on", "LNO", "log the decision", "decide", "let's decide X", "we decided X", "draft the decision", "record this call". Not for: ranking roadmap themes (use roadmap); listing what waits on the owner right now (use whats-open).
 ---
 
 # Prioritize
@@ -49,11 +49,16 @@ For the owner's own tasks, not the product backlog. Each task gets one label:
 3. **Find evidence.** Per candidate: linked insights with their Weight line, hypotheses, KPI, past decisions. No evidence found: confidence 0.5, say so.
 4. **Score.** Fill the table: candidate, impact, confidence, effort, account value, score, evidence link, flag. Apply the account value lift. Sort by score.
 5. **LNO pass** if the list is the owner's own work: add the label column, sort L first.
-6. **Report.** Top 3 with your pick first and one line why. Then the full table, then the one account value line. Then flags: non-goal conflicts, candidates scored on intuition only.
+6. **Report.** The top candidates, as many as PERSONAL.md § Replies row "Top candidates shown" sets (default 3), with the brain's pick and one line why, in the form § Replies sets. Then the full table, then the one account value line. Then flags: non-goal conflicts, candidates scored on intuition only.
 
 ### B. Record the pick
 
-7. **Load the schema.** Read [`../../../decisions/_SCHEMA.md`](../../../decisions/_SCHEMA.md) and `decisions/INDEX.md` for decisions this one supersedes or depends on.
+Task type C ([`../../rules/task-types.md`](../../rules/task-types.md)). Input: a slug ("decide <slug>") or a one-line framing ("decide: ship export before import"), naming the hypothesis it resolves if there is one.
+
+7. **Load the schema.** Read [`../../../decisions/_SCHEMA.md`](../../../decisions/_SCHEMA.md) and `decisions/INDEX.md` for decisions this one supersedes or depends on. Pick the path:
+   - Several candidates and no pick yet: § A first, then come back
+   - "Synthesize, then decide": the case first (task type B), pause for the owner, then this section
+   - One choice to record: go on
 8. **Draft from the trail.** Write `decisions/YYYY-MM-DD-<slug>.md`. Choices on the table are the top candidates; Backing evidence comes from step 3, each bullet ending in a source tag. What lost goes under Out of scope.
 9. **Reopen if.** Name an observable signal: a KPI crossing a value, a named person withdrawing, a date. "If things change" is not one.
 10. **Gaps go under Still unknown**, with counts of sources ("2 accounts, mixed views") and anything inferred.
@@ -61,7 +66,7 @@ For the owner's own tasks, not the product backlog. Each task gets one label:
 12. **Run the schema's pre-save check:** rows and tags counted and equal, links resolve, State from the schema's table.
 13. **Link back.** A decision that resolves a hypothesis marks it promoted or demoted in `knowledge/users/hypotheses/<slug>.md`, with a Closed by link. Update that INDEX too.
 14. **Index.** Add the row to `decisions/INDEX.md` in the same turn.
-15. **Ask for sign-off.** Show the file path, the decision in one line, the reverse condition, any person named who has not been asked, any clash with strategy or a past decision. Then: apply as drafted, edit, or no.
+15. **Ask for sign-off.** Show the file path, the decision in one line, the reverse condition, any person named who has not been asked, any clash with strategy or a past decision. Then: apply as drafted, edit, or no. Decisions are append-only: reversing one is a new decision that supersedes it. One that changes `knowledge/strategy.md` needs the owner's yes first. Never write the decision to a ticket tool or post it (COMPANY.md § Write gates).
 
 ## What went wrong before, and the fix
 

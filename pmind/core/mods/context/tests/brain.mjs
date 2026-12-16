@@ -2,7 +2,7 @@
 // rulesRoots entry must load. The selftest `loader` row runs it with
 // `--brain`; the engine's own run uses acme.mjs.
 //
-//   node mods/context/tests/brain.mjs <brain.config.json> [--scratch <dir>]
+//   node core/mods/context/tests/brain.mjs <brain.config.json> [--scratch <dir>]
 //
 // Reads the brain's files on disk, never a copy, and writes nothing there. HOME and USERPROFILE
 // point at a temp folder. Exit 0 when every folder loads, 1 when one never loads, 2 usage.
@@ -24,9 +24,6 @@ const scratch = fs.mkdtempSync(path.join(scratchParent, 'context-brain-'))
 const results = await folderFixture(path.resolve(config), scratch)
 for (const r of results) console.log(`${r.ok ? 'PASS' : 'FAIL'} ${r.folder}${r.detail ? `: ${r.detail}` : ''}`)
 const bad = results.filter(r => !r.ok).length
-if (!results.length) {
-  console.log('loader: no rules folders under the config rulesRoots')
-  process.exit(1)
-}
-console.log(bad ? `loader: ${bad} of ${results.length} rules folders never load` : `loader: all ${results.length} rules folders load`)
-process.exit(bad ? 1 : 0)
+if (!results.length) console.log('loader: no rules folders under the config rulesRoots')
+else console.log(bad ? `loader: ${bad} of ${results.length} rules folders never load` : `loader: all ${results.length} rules folders load`)
+process.exitCode = bad || !results.length ? 1 : 0

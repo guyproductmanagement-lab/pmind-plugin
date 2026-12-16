@@ -25,7 +25,7 @@ Plain lines, each a thing that is true for the customer when the project is done
 * <item>
 
 ## Success metric
-Optional. A count: "Number of <thing> per <period>, across all customers".
+Optional. One metric with its period (a count, rate or time), e.g. "Number of <thing> per <period>, across all customers".
 
 ## Out of scope
 Optional. What belongs to another project or a later milestone, one line each.

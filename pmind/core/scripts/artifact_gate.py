@@ -276,16 +276,6 @@ def measure(text: str, markup: str | None = None, cfg: dict | None = None) -> li
 
 # --- config, rows, fires -------------------------------------------------------------------
 
-def find_config(arg, near: pathlib.Path):
-    import ship  # the one config lookup (core/mods/shared/brain-config.ts order)
-    return ship.find_config(arg, near)
-
-
-def load_rows(config_path):
-    import ship
-    return ship.load_rows(config_path)
-
-
 def measured_rows(rows, place: str) -> list[dict]:
     return [r for r in rows if r["match"] == "code" and r.get("in") == SELF
             and r.get("group", "measured") == "measured" and place in r.get("tiers", {})]
@@ -297,10 +287,8 @@ def settings(config: dict, cid: str) -> dict:
 
 
 def _home() -> pathlib.Path:
-    for var in (("USERPROFILE", "HOME") if os.name == "nt" else ("HOME", "USERPROFILE")):
-        if os.environ.get(var):
-            return pathlib.Path(os.environ[var])
-    return pathlib.Path.home()
+    import claude_config  # one home-folder rule for every script
+    return claude_config.home_folder()
 
 
 def fire(config: dict, check: str, answer: str, rule, detail: str = "") -> None:
@@ -386,15 +374,15 @@ def main(argv=None) -> int:
     if not a.files and not a.measure_stdin:
         print("artifact_gate: name a file, or --measure-stdin", file=sys.stderr)
         return 2
+    import ship  # the one config lookup and row loader (core/mods/shared/brain-config.ts order)
     try:
-        cpath = find_config(a.config, pathlib.Path(a.files[0]).resolve() if a.files else pathlib.Path.cwd() / "x")
+        cpath = ship.find_config(a.config, pathlib.Path(a.files[0]).resolve() if a.files else pathlib.Path.cwd() / "x")
     except Exception as e:  # noqa: BLE001  ship.Usage on a missing --config
         print(f"artifact_gate: {e}", file=sys.stderr)
         return 2
     config = json.loads(cpath.read_text("utf-8")) if cpath else {}
-    import ship
     ship.resolve_fires(config, ship.brain_root(cpath, config))
-    rows, rows_note = load_rows(cpath)
+    rows, rows_note = ship.load_rows(cpath)
     if not rows:
         print(f"artifact_gate: NOT CLEARED: the check library is empty ({rows_note}), so nothing would be "
               "checked. Add rows to company/checks.json (core/scripts/checks/SCHEMA.md).", file=sys.stderr)

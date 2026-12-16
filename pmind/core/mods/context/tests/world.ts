@@ -1,5 +1,6 @@
 import type { On } from 'claude-code'
 import { resetConfigCache } from '../hooks/shared/brain-config'
+import { resetChecksCache } from '../hooks/shared/checks'
 import { resetSolo } from '../hooks/solo'
 
 // Beneath the plugin in a `claude plugin test`: a made-up disk (`files`), env, session folder,
@@ -36,6 +37,7 @@ export type World = {
 
 export function engine(on: On, w: World = {}) {
   resetConfigCache()
+  resetChecksCache()
   resetSolo()
   const files: Record<string, string> = {}
   const config = w.config === undefined ? { brainRoot: '.' } : w.config

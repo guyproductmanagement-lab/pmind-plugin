@@ -179,7 +179,9 @@ class ExportTest(unittest.TestCase):
                                 row(id="n", rule=None, noHome="archived")])
         code, out = self.cfg("--homes")
         self.assertEqual(code, 0)
-        self.assertIn('core/rules/writing.md: checks: ["x § Writing", "z § Writing"]', out)
+        self.assertIn('core/rules/writing.md: checks: ["x § Writing", "z § Writing, more"]', out)
+        import install  # make_config reads the quoted item back whole
+        self.assertIn("z § Writing, more", install.split_list('"x § Writing", "z § Writing, more"'))
         code, out = self.cfg("--no-home")
         self.assertIn("n: archived", out)
         self.assertIn("1 rows with no rule home", out)

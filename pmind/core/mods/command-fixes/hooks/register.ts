@@ -1,5 +1,5 @@
-import type { Register, EngineInterface } from 'claude-code'
-import { fixCommand, contextLine, warnings, setupWarning, scratchRmWarning, scratchRoot, RULES, TAILSCALE_APP, type Facts } from './rules'
+import type { Register, EngineInterface, PluginOptions } from 'claude-code'
+import { fixCommand, contextLine, warnings, setupWarning, scratchRmWarning, scratchRoot, RULES, SETUP_RULES, TAILSCALE_APP, type Facts, type Rule } from './rules'
 import { checkRule, loadOrHint, section, type BrainConfig } from './shared/brain-config'
 import { fire, type FireAnswer } from './shared/fires'
 
@@ -12,6 +12,12 @@ import { fire, type FireAnswer } from './shared/fires'
 //   owner.name            who every rm prompt asks, in the scratch-rm note
 //   browser.macApp        the Mac app a bare `open <page>` goes to (mac-open-browser); unset: off
 //   checks.<rule>.rule    the rule a fix or note names; every fix and note logs one fire with it
+//
+// plugin.json userConfig (see readSettings):
+//   disabledRules         rule names never to apply: a rewrite, a setup rewrite or a note's tag
+//   rewriteInPlace        off: a fixed command is always handed back, in every mode (default on)
+//   warnTwoRepoCommit     the [two-repo-commit] note (default on)
+//   fire_log              one fire per fix and note (default on)
 
 const NO_FACTS: Facts = {
   isDarwin: false,
@@ -106,21 +112,52 @@ export const resetModes = () => {
 // when the rm itself names none (./x.tmp.mjs).
 let seenScratch: string | undefined
 
-// In-place rewriting is safe only in a known mode that is not auto. Auto mode
-// reviews the call before any hook runs (tool.call is the outermost phase), so
-// a rewrite after it gets no verdict and the call is refused. Unknown counts as
-// auto: handing the fix back costs one retry in any mode, a rewrite in auto
-// costs a refused call and a retry.
-const mayRewrite = (agentId: string | undefined): boolean => {
+/**
+ * What the loop's permission mode allows:
+ * - `setup`: unroll-for-loop and inline-shell-var (and the [setup-prefix] note) exist only so
+ *   allow rules can match a plain command. Auto mode runs a command on its own review, not on
+ *   allow rules, so there the command runs as written. Other modes, unknown too, keep them.
+ * - `rewrite`: in-place rewriting is safe only in a known mode that is not auto. Auto mode
+ *   reviews the call before any hook runs (tool.call is the outermost phase), so a rewrite after
+ *   it gets no verdict and the call is refused. Unknown counts as auto: handing the fix back
+ *   costs one retry in any mode, a rewrite in auto costs a refused call and a retry.
+ */
+const modeAllows = (agentId: string | undefined): { setup: boolean; rewrite: boolean } => {
   const m = (agentId !== undefined ? modes.get(agentId) : undefined) ?? modes.get('main')
-  return m !== undefined && m !== 'auto'
+  return { setup: m !== 'auto', rewrite: m !== undefined && m !== 'auto' }
 }
 
-// unroll-for-loop and inline-shell-var (and the [setup-prefix] note) exist only so allow rules can
-// match a plain command. Auto mode runs a command on its own review, not on allow rules, so there
-// the command runs as written. Other modes keep them.
-const isAuto = (agentId: string | undefined): boolean =>
-  ((agentId !== undefined ? modes.get(agentId) : undefined) ?? modes.get('main')) === 'auto'
+/** The owner's switches (plugin.json userConfig), read defensively. */
+export type Settings = {
+  rules: readonly Rule[]
+  setupRules: ReadonlySet<string>
+  /** Rule names and note tags never to apply. */
+  disabled: ReadonlySet<string>
+  rewriteInPlace: boolean
+  warnTwoRepoCommit: boolean
+  fireLog: boolean
+}
+
+const isOff = (v: unknown): boolean =>
+  v === false || (typeof v === 'string' && ['false', '0', 'no', 'off', ''].includes(v.trim().toLowerCase()))
+
+export const readSettings = (o: PluginOptions | undefined): Settings => {
+  const raw = o?.disabledRules
+  const disabled = new Set(
+    (Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(/[\n,;]/) : [])
+      .filter((x): x is string => typeof x === 'string')
+      .map(x => x.trim())
+      .filter(Boolean),
+  )
+  return {
+    rules: RULES.filter(r => !disabled.has(r.name)),
+    setupRules: new Set([...SETUP_RULES].filter(r => !disabled.has(r))),
+    disabled,
+    rewriteInPlace: !isOff(o?.rewriteInPlace),
+    warnTwoRepoCommit: !isOff(o?.warnTwoRepoCommit),
+    fireLog: !isOff(o?.fire_log),
+  }
+}
 
 export const MOD = 'command-fixes'
 
@@ -147,7 +184,8 @@ const readConfig = async ($: EngineInterface): Promise<Cfg> => {
 export const noteTag = (line: string): string | undefined => /\[([a-z0-9-]+)\]\s*$/.exec(line)?.[1]
 
 /** One fire per check: each rule a fix used, each note's tag. A failed log changes nothing. */
-const logFires = async ($: EngineInterface, config: BrainConfig | undefined, checks: string[], answer: FireAnswer): Promise<void> => {
+const logFires = async ($: EngineInterface, config: BrainConfig | undefined, checks: string[], answer: FireAnswer, on = true): Promise<void> => {
+  if (!on) return
   for (const check of new Set(checks)) {
     try {
       await fire($, { mod: MOD, check, answer, rule: checkRule(config, check) })
@@ -157,7 +195,8 @@ const logFires = async ($: EngineInterface, config: BrainConfig | undefined, che
   }
 }
 
-export const register: Register = on => {
+export const register: Register = (on, options) => {
+  const settings = readSettings(options)
   // Start the one shell probe at session start, so the first Bash call does not wait on an
   // interactive zsh starting up (up to 15 s on a slow .zshrc).
   on('classic.SessionStart', ($, e, next) => (noteMode(e), void getFacts($), next(e))).catch(($, e, next) => next(e))
@@ -171,37 +210,39 @@ export const register: Register = on => {
     let warns: string[] = []
     let f: Facts
     let cfg: Cfg = { config: undefined }
+    let rewrite = false
     try {
       cfg = await readConfig($)
       f = await getFacts($)
       if (cfg.macOpenApp !== undefined) f = { ...f, macOpenApp: cfg.macOpenApp }
-      const auto = isAuto(e.agentId)
-      // RULES.slice() is not RULES, so fixCommand skips the setup rewrites (inlineSetup).
-      fixed = auto ? fixCommand(e.command, f, RULES.slice()) : fixCommand(e.command, f)
-      warns = warnings(e.command)
-      const inlined = fixed.changes.some(c => c.rule === 'inline-shell-var' || c.rule === 'unroll-for-loop')
-      const setup = inlined || auto ? undefined : setupWarning(e.command)
+      const allows = modeAllows(e.agentId)
+      rewrite = settings.rewriteInPlace && allows.rewrite
+      fixed = fixCommand(e.command, f, settings.rules, allows.setup ? settings.setupRules : new Set())
+      warns = settings.warnTwoRepoCommit ? warnings(e.command) : []
+      const inlined = fixed.changes.some(c => SETUP_RULES.has(c.rule))
+      const setup = inlined || !allows.setup ? undefined : setupWarning(e.command)
       if (setup !== undefined) warns.push(setup)
       seenScratch = scratchRoot(e.command) ?? seenScratch
       const scratch = scratchRmWarning(e.command, f.home, seenScratch, cfg.owner, checkRule(cfg.config, 'scratch-rm'))
       if (scratch !== undefined) warns.push(scratch)
+      warns = warns.filter(w => !settings.disabled.has(noteTag(w) ?? ''))
     } catch {
       return next(e)
     }
     if (fixed.changes.length === 0 && warns.length === 0) return next(e)
     // Auto mode (or a mode not yet seen): a rewrite after auto mode's review gets
     // no verdict and the call is refused. Hand the fixed command back instead, so
-    // the model sends it and auto mode reviews that.
+    // the model sends it and auto mode reviews that. rewriteInPlace off: always.
     const ruleIds = fixed.changes.map(c => c.rule)
     const noteIds = warns.map(noteTag).filter((x): x is string => x !== undefined)
-    if (fixed.changes.length && !mayRewrite(e.agentId)) {
-      await logFires($, cfg.config, ruleIds, 'block')
+    if (fixed.changes.length && !rewrite) {
+      await logFires($, cfg.config, ruleIds, 'block', settings.fireLog)
       return {
         deny: `command-fixes: not run. Send exactly this command instead, nothing else changed: ${fixed.command} [${[...new Set(fixed.changes.map(c => c.rule))].join(', ')}]`,
       }
     }
-    await logFires($, cfg.config, ruleIds, 'allow')
-    await logFires($, cfg.config, noteIds, 'warn')
+    await logFires($, cfg.config, ruleIds, 'allow', settings.fireLog)
+    await logFires($, cfg.config, noteIds, 'warn', settings.fireLog)
     const r = await next(fixed.changes.length ? { ...e, command: fixed.command } : e)
     if (r.deny !== undefined) return r
     const lines = [...(fixed.changes.length ? [contextLine(fixed.changes)] : []), ...warns]

@@ -1,5 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 import { gatePicker } from './texts'
+import { slash } from './shared/brain-config'
 
 // The gate picker on first turn-on: at session start and on each prompt the owner sends, ask
 // `core/scripts/gates.py next --json` for the first unanswered gate. When it names one, the model
@@ -25,7 +26,6 @@ export const pythons = (win: boolean): string[] => (win ? ['py', 'python', 'pyth
 
 const NOT_FOUND = /Python was not found|Microsoft Store/i
 
-const slash = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '')
 
 async function exists($: $, p: string): Promise<boolean> {
   try {

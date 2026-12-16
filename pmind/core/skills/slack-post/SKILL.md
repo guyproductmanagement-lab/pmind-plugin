@@ -33,13 +33,15 @@ Read COMPANY.md § Work tools, row "Team chat", before step 1. It sets search, f
    - The owner's own DM or small-group text named as "a good start" is source material, not the text: take its points, rewrite for the real reader
    - A "changes requested" list reads every feedback thread live, one agent per source, then matches against the ticket tool
 4. **Check it is not answered already.** Before drafting a reply, read the thread live and search the owner's posts after the ask. Answered: show their reply and link, draft nothing.
+   - A reply answers the asker's exact message, read first, and that ask only
+   - Several asks in a thread: newest first; an old ask the thread has moved past is skipped unless the owner asks for it
 5. **Name the one point** before drafting: the ask, the finding, or the one user gain
 6. **Draft** in the kind's shape. Format by what each section holds:
    - Story (where we were, what changed, where it stands): a few short sentences
    - Parallel items a reader compares: bullets
    - Tables: aligned columns inside a code block, numbers right-aligned
-7. **Mechanics check** per `core/rules/chat-posts.md` § Mechanics and PERSONAL.md § Chat posts: named links, the owner's greeting, title, summary line, bold, times and sign-off. Write links and bold in the chat tool's own markup (§ Chat tool).
-8. **De-slop:** save the draft under `drafts/` and run `/deslop` on it. Show the final only.
+7. **Mechanics check** per `core/rules/chat-posts.md` § Mechanics and PERSONAL.md § Chat posts: named links, the owner's greeting, title, summary line, bold, times, dates and sign-off. Write links and bold in the chat tool's own markup (§ Chat tool).
+8. **De-slop:** save the draft under `drafts/` and run `/deslop` on it when PERSONAL.md § Writing taste sets De-slop to always (the default); on ask: only when the owner asks. A feature post is feature copy: `/deslop` runs whatever the row says ([`AGENTS.md`](../../../AGENTS.md) § De-slop). Show the final only.
    - Text the owner dictates goes in as they wrote it, with no de-slop pass. An edit to a draft that already passed never restarts the full cycle
 9. **No channel.** Never pick or name a channel unless the owner did. Give the text and the attachment list.
 10. **Hand over** with the template below: post in a fence. Also on the clipboard (`pbcopy` on Mac, `Set-Clipboard` on Windows, `xclip` on Linux) only when PERSONAL.md § Replies says `Paste-ready text also goes to the clipboard: yes`
@@ -50,11 +52,11 @@ Read COMPANY.md § Work tools, row "Team chat", before step 1. It sets search, f
 | Kind | Shape |
 | --- | --- |
 | Doc, project or proposal | `core/rules/chat-posts.md` § Announcing |
-| Short notice (date, room, session) | First person sentences; no bold headline plus fragments |
-| Post to the owner's manager | Open with the work, no label headers. Each finding 2 to 4 first-person sentences: what was checked, how, the result. No links inside sentences |
+| Short notice (date, room, session) | Full sentences in the owner's voice (core/rules/chat-posts.md § Voice); no bold headline plus fragments |
+| Post to the owner's manager | Open with the work, no label headers. Each finding: what was checked, how, the result, in the voice of personal/voice-examples.md (no voice example of this kind: ask the owner for one, once) |
 | Feature post | Lead with the one user gain and stay there. No who built it, how, or effort |
 | Roll-up of many items | Themes, one short line each: where we are good and where we fail. Fits a phone screen |
-| Weekly status update | § Weekly update: Shipped, In progress, Blocked, Asks, one metric if the owner tracks one; one line per item |
+| Weekly status update | § Weekly update: default order Shipped, In progress, Blocked, Asks, one metric if the owner tracks one, until a weekly update in voice-examples.md says otherwise; one line per item |
 | Daily summary for a person | One line per project, plain name plus a few words; no sub-points or ids. Match their ask |
 | Weekly changelog | Use the `release-notes` skill |
 
@@ -62,7 +64,7 @@ Extra kinds come from the rules folder: any file there with a `Kinds` heading (a
 
 ## Weekly update
 
-The owner's week in one post. Built from the brain and the ticket tool, never from memory; a line no source holds is left out.
+The owner's week in one post. Built from the brain and the ticket tool, never from memory; a line no source holds is left out. The sections run in the table's order by default, until a weekly update in voice-examples.md says otherwise (core/rules/chat-posts.md § Weekly update).
 
 | Section | Read from | One line per item |
 | --- | --- | --- |
@@ -100,7 +102,7 @@ Say "send" and I post it; otherwise it stays with you.
 
 | Problem | Fix |
 | --- | --- |
-| A tight 5-line announcement called "garbage for a post" | Steps 1 and 3: style rules and the owner's real post of the same kind |
+| A tight, de-slopped announcement did not sound like the owner | Steps 1 and 3: style rules and the owner's real post of the same kind |
 | Asked which channel | Step 9 |
 | Added a closing invite | Step 7: end on the last point or the owner's sign-off |
 | Drafted a reply to an ask already answered | Step 4 |

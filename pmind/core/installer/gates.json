@@ -44,15 +44,15 @@
     {
       "id": "hard-blocks",
       "name": "Hard blocks",
-      "stops": "Writes to production accounts and clusters, edits and pushes in the engineering code repos, and an agent throwing away work in a shared folder with git (stash, reset, add everything).",
-      "example": "An agent runs a database update against a production account. It is denied, with the reason.",
+      "stops": "Writes to production clusters and databases, edits and pushes in the engineering code repos, and an agent throwing away work in a shared folder with git (stash, reset, add everything).",
+      "example": "An agent runs a database update against production. It is denied, with the reason.",
       "pick": "on",
-      "switch": {"checks": ["prod-aws", "prod-cluster", "prod-sql-write", "eng-gh", "eng-edit", "eng-bash", "shared-repo-discard", "stage-all"]}
+      "switch": {"checks": ["prod-cluster", "prod-sql-write", "eng-gh", "eng-edit", "eng-bash", "shared-repo-discard", "stage-all"]}
     },
     {
       "id": "brain-guard",
-      "name": "Brain guard",
-      "stops": "Reads of your private folder by Claude, so personal notes stay out of work answers.",
+      "name": "Private folder",
+      "stops": "Reads of the brain's private folder (self/ by default) by Claude until you ask about it, so personal notes stay out of work answers. The brain's other write checks stay on either way.",
       "example": "A search for meeting notes would open a file in your private folder. The read is denied.",
       "pick": "on",
       "switch": {"configKeys": ["private.brain"]}

@@ -18,7 +18,6 @@ Act and tell.
 
 - Em dashes: zero
 - Bare lines: yes
-- Bullet marker in the ticket tool: `*`
 - Bold: title only
 - Emoji: none
 - PRD headers: ALL CAPS
@@ -51,7 +50,7 @@ Act and tell.
 
 ## Replies
 
-- Big answers with 3+ points: one-liners first, then I pick: yes
+- Big answers with 3+ points: yes
 - Questions to me as A or B with your pick: yes
 - Items in an open-items list: 3
 - Paste-ready text also goes to the clipboard: yes
@@ -74,8 +73,6 @@ Act and tell.
 - Pull script: none
 - Jobs file, one line per job queued for a machine: none
 - How the brain tells the machines apart: none
-- Code staging root: none
-- Coding agent command: none
 
 ## Titles
 

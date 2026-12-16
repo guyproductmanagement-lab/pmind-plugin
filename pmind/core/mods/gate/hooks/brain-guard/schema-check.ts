@@ -3,62 +3,23 @@ import { noteShapeWarn } from './schema-notes'
 import { brainRoots, decisionRel, isBrainMd, playbookRel, slash } from './paths'
 export { brainRoots, decisionRel, playbookRel, slash } from './paths'
 
-// decisions/_SCHEMA.md, the authority .claude/rules/schemas-and-index.md
-// names, as a warning after each Write, Edit or MultiEdit of a decision file
-// under <brain>/decisions/ (archive/ too). Never blocks. Checks the schema's
-// pre-save self-check items that are mechanical:
-// - `## State`, `## When` and `## Reopen if` are present;
-// - the State value starts with a listed value (pending, decided, superseded,
-//   on hold, closed, not answered; proposed counts as pending), markup and case
-//   ignored, so "**SUPERSEDED 2026-08-06** by ..." passes;
-// - each bullet under `## Backing evidence` and `## Out of scope` ends in a
-//   source tag, decisions/_SCHEMA.md § Source tags.
+// decisions/_SCHEMA.md, as a warning before each Write, Edit or MultiEdit of a decision file
+// under <brain>/decisions/ (archive/ too). Never blocks. The provenance hook
+// (.claude/hooks/validate_brain_file.py) blocks after the write on the title, State, When and
+// source tags; this adds the one schema section it does not check: `## Reopen if`.
 // INDEX.md, _SCHEMA.md and README.md in decisions/ are skipped.
-// knowledge/**/INDEX.md is not checked: no _SCHEMA.md defines required fields
-// for those files, so there is nothing mechanical to hold them to.
 
 export const TOOLS = /^(?:Write|Edit|MultiEdit)$/
-export const REQUIRED = ['State', 'When', 'Reopen if']
-export const STATUS = ['pending', 'decided', 'superseded', 'on hold', 'closed, not answered', 'proposed']
-
-// A file tag is any link into the brain; the other tags all open with `[src:`.
-const TAG =
-  /\]\((?:\.\.\/|\.\/)?(?:[^)]*\/)?(source|knowledge|decisions)\/[^)]*\)|\]\(\.\/[^)]+\.md[^)]*\)|\[src:\s*(said|measured|hunch)\s*,[^\]]+,\s*[0-9]{4}-[0-9]{2}-[0-9]{2}\s*\]|\[src:\s*code\s*,\s*[^\s,\]]+:\d+[^\]]*\]|\[src:\s*(known pattern|chat only)\s*\]/i
-
-// decisionRel, playbookRel and the brain .md test are in paths.ts, the one table of path rules.
-
-function section(text: string, name: string): string | undefined {
-  const esc = name.replace(/[.*+?^$()|[\]\\{}]/g, '\\$&')
-  const re = new RegExp('^## ' + esc + '[ \\t]*$([\\s\\S]*?)(?=^## |(?![\\s\\S]))', 'm')
-  const m = re.exec(text)
-  return m ? m[1]!.replace(/<!--[\s\S]*?-->/g, '') : undefined
-}
 
 export function problems(text: string): string[] {
-  const out: string[] = []
-  const heads = new Set([...text.matchAll(/^## (.+?)[ \t]*$/gm)].map(m => m[1]!))
-  for (const s of REQUIRED) if (!heads.has(s)) out.push(`no \`## ${s}\` section`)
-  const state = section(text, 'State')
-  if (state !== undefined) {
-    const first = state.split('\n').map(l => l.trim()).find(l => l !== '') ?? ''
-    const v = first.replace(/[*_`]/g, '').trim().toLowerCase()
-    if (!STATUS.some(s => v.startsWith(s))) out.push(`State "${first}" is not one of: ${STATUS.slice(0, 5).join(' | ')} (proposed = pending)`)
-  }
-  for (const name of ['Backing evidence', 'Out of scope']) {
-    const body = section(text, name)
-    if (body === undefined) continue
-    for (const line of body.split('\n')) {
-      if (/^[-*] /.test(line) && !TAG.test(line)) out.push(`${name} row with no source tag: ${line.length > 100 ? `${line.slice(0, 100)}...` : line}`)
-    }
-  }
-  return out
+  return /^## Reopen if[ \t]*$/m.test(text) ? [] : ['no `## Reopen if` section']
 }
 
 export function note(rel: string, list: string[]): string {
   return (
     `schema-check: ${rel} does not match decisions/_SCHEMA.md (.claude/rules/schemas-and-index.md):\n` +
     `${list.map(p => `  - ${p}`).join('\n')}\n` +
-    'Fix it in this turn: end each row in a source tag, or move it to `## Still unknown`.'
+    'Fix it in this turn: say what would reopen the decision.'
   )
 }
 
@@ -71,9 +32,6 @@ export function note(rel: string, list: string[]): string {
 // - no code fence;
 // - no "What went wrong" table (a heading naming it with a `|` row under it,
 //   or a table whose header names it);
-// - skills only: no lessons.md beside SKILL.md, unless SKILL.md names another
-//   lessons path with a folder (a skill may keep its lessons beside its
-//   output, as CLAUDE.md allows);
 // - under 60 lines.
 // INDEX.md and README.md in commands/ are skipped. Never blocks.
 export const MIN_LINES = 60
@@ -113,13 +71,12 @@ export function hasBriefTemplate(text: string): boolean {
   return false
 }
 
-export function playbookProblems(text: string, kind: 'skill' | 'command', hasLessons: boolean): string[] {
+export function playbookProblems(text: string): string[] {
   const out: string[] = []
   if (launchesAgents(text) && !hasBriefTemplate(text)) out.push('launches agents but has no brief template to copy (a fence or quote under a brief or prompt line)')
   if (!/^## \d|^\d+\. /m.test(text)) out.push('no numbered steps (`## 1` headings or `1. ` lines)')
   if (!/^\s*(```|~~~)/m.test(text)) out.push('no code fence with the exact commands')
   if (!hasWentWrongTable(text)) out.push('no "What went wrong" table (what broke before, and its fix)')
-  if (kind === 'skill' && !hasLessons && !/[\w.-]+\/[\w./-]*lessons[\w.-]*\.md/i.test(text)) out.push('no lessons.md beside SKILL.md')
   const n = text.replace(/\n$/, '').split('\n').length
   if (n < MIN_LINES) out.push(`${n} lines, under about ${MIN_LINES}: a playbook, not a summary`)
   return out
@@ -129,8 +86,7 @@ export function playbookNote(rel: string, list: string[]): string {
   return (
     `schema-check: ${rel} is not shaped as a playbook (mods/README § Skills are playbooks):\n` +
     `${list.map(p => `  - ${p}`).join('\n')}\n` +
-    'Fix it in this turn: numbered steps, exact commands in a fence, a What went wrong table with each fix' +
-    (rel.startsWith('mods/') ? ', and lessons.md beside the skill.' : '.')
+    'Fix it in this turn: numbered steps, exact commands in a fence, a What went wrong table with each fix.'
   )
 }
 
@@ -167,9 +123,8 @@ export async function schemaPreToolUse($: EngineInterface, e: Parameters<HookOf<
   let warn: string | undefined
   const play = playbookRel(fp)
   if (play) {
-    const hasLessons = play.kind === 'skill' ? await $.fs.exists(fp.replace(/[^/]+$/, 'lessons.md')) : true
     const text = await textAfter($, input, fp)
-    const list = text === undefined ? [] : playbookProblems(text, play.kind, hasLessons)
+    const list = text === undefined ? [] : playbookProblems(text)
     if (list.length) warn = playbookNote(play.rel, list)
   } else {
     const rel = decisionRel(fp, brainRoots(home))

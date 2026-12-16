@@ -12,8 +12,7 @@ file name per line (# starts a comment; an empty list is fine). The sync writes 
 plus every shared file it imports (`from './x'`), to core/mods/<mod>/hooks/shared/<file>, byte for
 byte, and removes a file there that the list no longer needs.
 
-A mod with no hooks/shared.list is a legacy mod: its hooks/brain-config.ts copies must all match
-each other (the check this replaces), and a legacy mod with .ts hooks and no brain-config.ts fails.
+A mod with .ts hooks and no hooks/shared.list fails.
 core/mods/shared/ itself is skipped: its hooks/ only lets `claude plugin test` run its tests.
 
 Prints one line per problem or change, then a summary. Exit 0 when clean, 1 otherwise.
@@ -78,7 +77,7 @@ def run(root, check=False, only=None, say=print):
         return FAIL
     files = shared_files(shared)
     only = set(only or [])
-    problems, changes, synced, legacy = [], [], 0, {}
+    problems, changes, synced = [], [], 0
     known = {p.name for p in mods.iterdir() if p.is_dir()}
     for name in sorted(only - known):
         problems.append(f"core/mods/{name}: no such mod")
@@ -86,14 +85,7 @@ def run(root, check=False, only=None, say=print):
         hooks = m / "hooks"
         listed = hooks / "shared.list"
         if not listed.is_file():
-            if not hooks.is_dir():
-                continue
-            if (hooks / "config.ts").is_file():
-                problems.append(f"core/mods/{m.name}/hooks/config.ts: use the shared brain-config.ts")
-            cfg = hooks / "brain-config.ts"
-            if cfg.is_file():
-                legacy[m.name] = cfg.read_bytes()
-            elif any(hooks.glob("*.ts*")):
+            if hooks.is_dir() and any(hooks.glob("*.ts*")):
                 problems.append(f"core/mods/{m.name}/hooks: no shared.list (list the core/mods/shared files it uses; an empty list is fine)")
             continue
         synced += 1
@@ -120,16 +112,10 @@ def run(root, check=False, only=None, say=print):
                 else:
                     extra.unlink()
                     changes.append(f"core/mods/{m.name}/hooks/shared/{extra.name}: removed, not in shared.list")
-    if len(set(legacy.values())) > 1:
-        first = next(iter(legacy))
-        for name, data in legacy.items():
-            if data != legacy[first]:
-                problems.append(f"core/mods/{name}/hooks/brain-config.ts differs from core/mods/{first}; copy one to all")
     for line in changes + problems:
         say("  " + line)
-    tail = f", {len(legacy)} legacy mods with no shared.list" if legacy else ""
     verb = "checked" if check else "synced"
-    say(f"{len(files)} shared files, {synced} mods {verb}, {len(changes)} changes, {len(problems)} problems{tail}")
+    say(f"{len(files)} shared files, {synced} mods {verb}, {len(changes)} changes, {len(problems)} problems")
     return FAIL if problems else PASS
 
 

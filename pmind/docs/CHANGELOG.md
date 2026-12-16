@@ -4,10 +4,30 @@ Versions, newest first. Before `git pull --no-rebase upstream main`, read the en
 
 ## Unreleased
 
+- New settings rows and changed defaults:
+  - About 28 new rows in `personal/PERSONAL.md`, `company/COMPANY.md`, `company/data.md` and `company/deck.md` (among them People metrics, Counts as started, Estimate first for work over, Stuck-query check every, Words I always use, Big answers with 3+ points, Run costs in replies, Agent commits, Calls per question, Applied edits), and a new `artifact-publish` row in `company/checks.json`. A merge never touches these owner files: a missing row takes its default, so copy a row from upstream by hand to change it
+  - Estimate first for work over and Stuck-query check every now default to `0` (off). A brain copied from the old template keeps `1 hour` and `10 minutes` until you change them
+  - Agents in `.claude/agents/` now use `model: inherit`, the session's model
+  - Context mod 0.3.0: a publish check asks before a first publish or a sharing change of a page outside the chat; a republish of the same page does not ask
+  - Also new: `core/scripts/build-done-log.py` builds the done log from git, and an MCP server ([`mcp.md`](mcp.md))
+  - Steps: `py -3 core/scripts/make_config.py` (new config keys, `autonomy` and `deck` among them), then `py -3 core/scripts/mod_versions.py --fix`
+- A prune of the whole brain:
+  - Mods removed: my-messages and tab-status left pmind for a separate repo. Step: `claude plugin uninstall my-messages@pmind` and `claude plugin uninstall tab-status@pmind` if you had them
+  - Commands merged: `/plan` is now `metrics` § B, `/decide` is `prioritize` § B, `/risk` is a scan mode of `/hypothesize`
+  - Lessons on demand: a skill's or command's `lessons.md` is made at its first lesson, so the header-only files are gone
+  - One shared skill test, `core/skills/_tests/test_skill.py`, run once per skill in place of 15 copies
+  - De-slop setting in PERSONAL.md: always (the default) or only when you ask
+  - Slimmer mods: gate drops lock code no config can turn on; reply-check drops six checks no starter row turns on; agents-pane keeps only the Agents pane (`/open` and `/waiting` are gone, the whats-open skill covers them); context leaves the brain pull and the session-start lists to `core/scripts/startup.py`
+  - `install.py` no longer copies the engine into a target folder; `deploy.sh` and the plugin replace it. `deslop_verify.py` is gone: run `deslop_facts.py verify`
+  - The publish scripts (`publish.sh`, `plugin_copy.sh`) moved to `tools/` at the pmind root; a deployed brain does not get them
+  - `deslop_facts.py` checks each quote against the turns of the person it names, and each count against the list it counts
+  - One fire log for every mod, in the brain folder
+  - Scripts find the Claude config folder one way (`core/scripts/claude_config.py`), `CLAUDE_CONFIG_DIR` included
 - The engine folders moved into `core/`: `scripts/`, `skills/`, `rules/`, `mods/`, `installer/`, `templates/` and `evals/` are now `core/scripts/`, `core/skills/` and so on. Your own folders (`company/`, `personal/`, `knowledge/` and the rest) stay where they are
 - The merge carries your edits along: git sees the move as a rename, so a `lessons.md`, the stress skill's `runs.md` or a learned step in a `SKILL.md` lands in its new place under `core/`. A file you added inside one of those folders shows as a "file location" conflict: git has already put it under `core/`; `git add` it
 - A brain made with `install.py` and upgraded with `core/scripts/upgrade.py`: the upgrade moves the old folders into `core/` first, your files in them included, then updates as before
 - Steps after the merge, once: `py -3 core/scripts/make_config.py`; if you ran `install.py --claude-home`, run `py -3 core/scripts/install.py --claude-home` so the commands and skill stubs in `~/.claude` point at the new paths; if you installed mods, run `py -3 core/scripts/mod_versions.py --fix` (7 mods have a new version). Startup rebuilds the config itself and names the other two in one line each until they are done. A daily brief you scheduled yourself: point the task at `core/scripts/jobs/run-job.sh` (or `run-job.ps1`)
+- Fixes from a running brain: the mods' fire log moves from `~/.claude/mod-fires/` into the brain, config `fires.dir` else `<brain>/.pm-brain/mod-fires/`, the folder `ship.py` and `artifact_gate.py` already used, so there is one log; mods find the `pm-brain.json` pointer in `PM_BRAIN_HOME/.claude` or `CLAUDE_CONFIG_DIR` before `~/.claude`; `deslop.py <file>` now only reports, `--write` rewrites, and it flags the banlist words; `hook-cost.py` reads newer transcripts; `mod_versions.py --unbumped` flags a lowered version; `fix_shipped.py` reads `insights.md § <theme>` links. Step: run `py -3 core/scripts/mod_versions.py --fix` (11 mods have a new version); old lines in `~/.claude/mod-fires/` can be deleted by hand
 - Older notes in your own files that name `rules/x.md` or `skills/<name>/` mean the same path under `core/`; the cite check reads them that way
 
 ## 0.1.0 (2026-12-04)

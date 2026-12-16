@@ -1,17 +1,17 @@
 """Shared fixtures for the script tests.
 
 Config templates: the tests never read the brain's own company/, personal/ or knowledge/ files,
-which setup fills. In the engine they read the engine's blank templates; in an installed brain
+which setup fills. In the engine they read the engine's blank templates; in a set-up brain
 they read the pristine copies under core/scripts/tests/fixtures/templates/, which ship with the engine.
 test_fixtures.py fails in the engine when a copy drifts from its template; refresh them with
   py -3 core/scripts/tests/_fixture.py --refresh      (python3 on Mac and Linux)
 
 make_engine() builds a small fake engine in a temp folder for the install, upgrade and uninstall
-tests. Only core/installer/manifest.json, core/installer/questions.json, core/scripts/start.py and the config
+tests; make_brain() copies it into a brain with an install record, as deploy.sh makes one. Only core/installer/manifest.json, core/installer/questions.json, core/scripts/start.py and the config
 templates come from the real engine; the rest are one-line stand-ins, so the tests never depend
 on files other work is changing.
 """
-import pathlib, shutil, subprocess, sys, unittest
+import pathlib, shutil, subprocess, sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 ENGINE = HERE.parents[2]
@@ -19,7 +19,7 @@ SCRIPTS = ENGINE / "core" / "scripts"
 TEMPLATES = HERE / "fixtures" / "templates"
 
 # The engine ships blank config templates: its company name is still the <...> placeholder. A brain
-# setup has filled (a real name, or none) and an installed brain (it has an install record) are not.
+# setup has filled (a real name, or none) and a brain upgrade.py has run in (it has an install record) are not.
 def _blank_company():
     try:
         text = (ENGINE / "company" / "COMPANY.md").read_text(encoding="utf-8-sig")
@@ -29,11 +29,6 @@ def _blank_company():
 
 
 IN_ENGINE = _blank_company() and not (ENGINE / ".pm-brain" / "install.json").is_file()
-
-# core/mods/ ships only in the engine clone: core/scripts/install.py leaves it out of a brain (the mods install
-# as plugins). A test that reads the engine's core/mods/ skips there instead of failing.
-HAS_MODS = (ENGINE / "core" / "mods").is_dir()
-needs_mods = unittest.skipUnless(HAS_MODS, "no core/mods/ here: the mods live in the engine clone")
 
 # Owner-owned config templates: the files the setup questions write to, plus config a skill reads
 # by heading (test_config_headings.py), plus company/checks.json (the starter check rows the owner
@@ -86,19 +81,15 @@ FAKE = {
     ".claude/commands/lessons/load.md": "# Lessons: /load\n",
     "decisions/INDEX.md": "# Decision records\n",
     "core/evals/run_evals.py": "print('evals')\n",
-    # excluded from every brain
     "examples/acme-notes/knowledge/x.md": "fake knowledge\n",
     "core/mods/rules-loader/plugin.json": "{}\n",
+    # excluded from every brain
     ".github/workflows/ci.yml": "on: push\n",
     ".claude-plugin/marketplace.json": "{}\n",
     "docs/CONTRIBUTING.md": "# Contributing\n",
     "core/evals/results/run.json": "{}\n",
     "core/scripts/__pycache__/start.cpython-313.pyc": "x",
 }
-
-EXCLUDED = ["examples", "core/mods", ".github", ".claude-plugin",
-            "docs/CONTRIBUTING.md", "core/evals/results", "core/scripts/__pycache__"]
-
 
 def template(rel):
     """Path of the blank template for an owner-owned config file."""
@@ -126,6 +117,20 @@ def make_engine(root):
         dest.write_text(text, encoding="utf-8", newline="\n")
     return root
 
+
+def make_brain(engine, brain):
+    """A brain with an install record: every engine file the manifest keeps, plus .pm-brain/install.json
+    with each file's hash (install.py record_install), which upgrade.py reads to tell the owner's edits
+    from engine changes."""
+    sys.path.insert(0, str(SCRIPTS))
+    import install  # noqa: E402
+    engine, brain = pathlib.Path(engine), pathlib.Path(brain)
+    for rel in install.engine_files(engine, install.load_manifest(engine)):
+        dest = brain / rel
+        dest.parent.mkdir(exist_ok=True, parents=True)
+        shutil.copy2(engine / rel, dest)
+    install.record_install(brain, engine)
+    return brain
 
 def run(script, *args, stdin=None):
     r = subprocess.run([sys.executable, "-I", str(SCRIPTS / script), *map(str, args)], input=stdin,

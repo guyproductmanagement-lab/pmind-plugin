@@ -21,6 +21,9 @@ again on demand. Its stdout becomes Claude's context at the start of the session
 - the config: core/scripts/make_config.py --check, and a rebuild when it is stale or missing
 - machine sync, only when PERSONAL.md § Machine sync names a sync repo
 - the recurring reads due today, from knowledge/org/recurring-reads.md and PERSONAL.md § Cadence settings
+- the top 5 rules by their `Recurred:` dates (config rulesRoots), and the brain's commits since
+  yesterday (git log --since=yesterday --oneline, 40 lines, config commits.skip left out); these two
+  also print after /clear and a compaction
 - the ask to give the orientation
 
 It writes only inside the brain (the fast-forward, .git fetch records and the upstream stamp,
@@ -196,7 +199,7 @@ UPSTREAM_ADD = "git remote add upstream https://github.com/guyproductmanagement-
 def engine_clone(brain):
     """True for a brain cloned from pmind (it ships the mods marketplace), set up by its owner
     (PERSONAL.md Name filled): one that should have an upstream remote. Not the engine's own
-    work clone, whose PERSONAL.md is the blank template, and not a brain install.py made."""
+    work clone, whose PERSONAL.md is the blank template."""
     if not (brain / ".claude-plugin" / "marketplace.json").is_file():
         return False
     name = field(section(read(brain / "personal" / "PERSONAL.md"), "Owner"), "Name")
@@ -392,6 +395,153 @@ def outside_copies(brain, home=None):
     return out
 
 
+# ---------- recurring corrections and the brain's commits ----------
+# Moved here from the context mod's SessionStart, same text and config keys: the top rules by
+# their `Recurred:` lines (rulesRoots, else .claude/rules), and git log --since=yesterday with
+# commits.skip left out and checks.commits.rule named.
+
+TOP_RECURRING = 5
+COMMIT_LINES = 40
+DEFAULT_ROOTS = (".claude/rules",)
+SKIP_DIRS = {"archive", "node_modules", ".git"}
+
+
+def obj(v):
+    return v if isinstance(v, dict) else {}
+
+
+def front_matter(text):
+    """(list values by key, body), or None with no front matter. As the context mod's loader reads
+    it: a plain value is a comma list too."""
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    import install  # the one front matter reader; imported here, so the hook still starts without it
+    fields, n = install.front_matter(text)
+    if not n:
+        return None
+    lists = {k: v if isinstance(v, list) else install.split_list(v) for k, v in fields.items()}
+    return lists, "\n".join(text.lstrip("\ufeff").replace("\r\n", "\n").split("\n")[n:]).strip()
+
+
+def rules_roots(config):
+    v = config.get("rulesRoots")
+    roots = [re.sub(r"^\./|/+$", "", x.strip().replace("\\", "/")) for x in v
+             if isinstance(x, str) and x.strip()] if isinstance(v, list) else []
+    return roots or list(DEFAULT_ROOTS)
+
+
+def rule_bodies(brain, roots):
+    """(brain-relative path, body) of each rules file with loads_on: or paths: values, sorted by path."""
+    out = []
+
+    def walk(rel, depth):
+        if depth > 6:
+            return
+        try:
+            entries = sorted((brain / rel).iterdir())
+        except OSError:
+            return
+        for f in entries:
+            child = f"{rel}/{f.name}"
+            if f.is_dir():
+                if f.name.lower() not in SKIP_DIRS:
+                    walk(child, depth + 1)
+                continue
+            if not (f.is_file() and f.name.lower().endswith(".md")):
+                continue
+            fm = front_matter(read(f))
+            if fm and (fm[0].get("loads_on") or fm[0].get("paths")):
+                out.append((child, fm[1]))
+    for root in roots:
+        walk(root, 0)
+    return sorted(out)
+
+
+def recurring(rules, top=TOP_RECURRING):
+    """Each `Recurred:` line under its nearest '## ' heading: most dates first, then the latest date."""
+    by = {}
+    for path, body in rules:
+        heading = ""
+        for line in body.split("\n"):
+            h = re.match(r"^##\s+(.+?)\s*$", line)
+            if h:
+                heading = h.group(1)
+                continue
+            if not line.startswith("Recurred:"):
+                continue
+            dates = DATE.findall(line)
+            if not dates:
+                continue
+            had = by.get(f"{path}#{heading}") or {"count": 0, "latest": ""}
+            by[f"{path}#{heading}"] = {"heading": heading or path, "path": path, "count": had["count"] + len(dates),
+                                       "latest": max(dates + [had["latest"]])}
+    ranked = sorted(by.values(), key=lambda r: r["path"])
+    ranked.sort(key=lambda r: r["latest"], reverse=True)
+    ranked.sort(key=lambda r: r["count"], reverse=True)
+    return ranked[:top]
+
+
+def recurring_line(brain, config):
+    top = recurring(rule_bodies(brain, rules_roots(config)))
+    if not top:
+        return None
+    return (f"RECURRING CORRECTIONS, top {len(top)} by Recurred count (read the file before work it covers): "
+            + "; ".join(f"{r['heading']} ({r['path']} § {r['heading']})" for r in top))
+
+
+# The commit that made the brain: deploy.sh's, or /pmind:deploy's first commit. It and the pmind
+# history under it are the engine's, not the owner's work.
+DEPLOY_COMMITS = ("^Deploy the brain: brain/ becomes the root$", "^pmind brain$")
+
+
+def commits_block(brain, config, log=None):
+    """The owner's commits since yesterday, or None: none from before the deploy commit, nor any
+    upstream (pmind) brought in. `log` is the git log output (tests)."""
+    if log is None:
+        code, deploy, _ = git(brain, "log", "-1", "--format=%H", *(f"--grep={g}" for g in DEPLOY_COMMITS))
+        not_before = [f"^{deploy.strip()}"] if code == 0 and deploy.strip() else []
+        code, log, _ = git(brain, "log", "--since=yesterday", "--oneline", "HEAD", *not_before,
+                           "--not", "--remotes=upstream")
+        if code != 0:
+            return None
+    skip = []
+    for p in obj(config.get("commits")).get("skip") or []:
+        if isinstance(p, str):
+            try:
+                skip.append(re.compile(p))
+            except re.error:
+                pass  # a bad pattern skips nothing
+    lines = [l.rstrip() for l in log.split("\n")]
+    lines = [l for l in lines if l and not any(s.search(re.sub(r"^[0-9a-f]+ ", "", l)) for s in skip)]
+    if not lines:
+        return None
+    rule = obj(obj(config.get("checks")).get("commits")).get("rule")
+    rule = rule.strip() if isinstance(rule, str) and rule.strip() else ""
+    more = [f"...and {len(lines) - COMMIT_LINES} more"] if len(lines) > COMMIT_LINES else []
+    return "\n".join([
+        f"BRAIN COMMITS SINCE YESTERDAY (git log --since=yesterday --oneline{', automatic commits left out' if skip else ''}). "
+        f"Before scoping a research ask, find the project it feeds here and answer for that project"
+        f"{f' ({rule})' if rule else ''}:",
+        *lines[:COMMIT_LINES], *more])
+
+
+def start_lists(brain, is_repo):
+    """(lines, failed lines): the recurring corrections, then the commits."""
+    config = obj(read_json(brain / "brain.config.json"))
+    out, failed = [], []
+    steps = [("recurring corrections", lambda: recurring_line(brain, config))]
+    if is_repo:
+        steps.append(("brain commits", lambda: commits_block(brain, config)))
+    for name, step in steps:
+        try:
+            line = step()
+        except Exception as e:  # noqa: BLE001
+            failed.append(f"FAILED: {name}: {e}")
+            continue
+        if line:
+            out.append(line)
+    return out, failed
+
+
 # ---------- the context ----------
 
 def machine_sync(brain):
@@ -436,8 +586,11 @@ def build(brain, source, offline, today):
         c = f"FAILED: config check: {e}"
     if c:
         (failed if c.startswith("FAILED") else notes).append(c)
+    # After the pull, so the commit list holds what it brought; on /clear and compaction too.
+    lists, bad = start_lists(brain, code == 0)
+    failed += bad
     if light:
-        return "\n".join(lines + failed + notes) + "\n"
+        return "\n".join(lines + failed + notes + lists) + "\n"
 
     ms = machine_sync(brain)
     if ms:
@@ -455,7 +608,7 @@ def build(brain, source, offline, today):
         notes.append("Recurring reads due today: " + "; ".join(due) + ". Start each now as its own background research "
                      "agent, briefed with its row name per .claude/commands/load.md § Recurring reads; do not wait for them.")
     notes.extend(f"Recurring read overdue: {r}" for r in runners)
-    lines += failed + notes
+    lines += failed + notes + lists
     lines.append("Then give the orientation, short: FAILED lines first, then the new-version line if any, then what is "
                  "open and due today (INDEX.md threads by urgency, knowledge/org/waiting-on-owner.md, pending decisions "
                  "in decisions/INDEX.md, today's brief in drafts/ when there is one), checking each open item's source "

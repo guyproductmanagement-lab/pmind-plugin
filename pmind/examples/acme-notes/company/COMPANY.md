@@ -36,12 +36,6 @@ Read at the start of every session, after AGENTS.md. Fill every `<...>` field. L
 | Code repo | none | |
 | Production database | none | |
 
-## Design and prototypes
-
-- Design rulings, the one home: none in this example
-- Where the design system lives: none in this example
-- Prototype repo, flags, publish and demo data: none in this example
-
 ## Channels
 
 | Purpose | Channel |

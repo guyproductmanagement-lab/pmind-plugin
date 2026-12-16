@@ -11,7 +11,7 @@ checks_off: [meta-scan/names]
 
 # Kind: ticket
 
-Ticket-tool text: a project description, an issue, a status update. `core/scripts/ship.py` reads the front matter above; `kind: linear` is read as this kind too.
+Ticket-tool text: a project description, an issue, a status update. `core/scripts/ship.py` reads the front matter above.
 
 - Dest `ticket`: the bullet marker is config `ticketTool.bulletMarker` (`*` when unset), set from COMPANY.md § Ticket defaults; deslop.py `--dest ticket`
 - Floor 0: ticket text is never cut to a word target

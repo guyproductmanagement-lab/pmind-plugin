@@ -28,7 +28,7 @@ Run `/reload-plugins` in an open session. To work on the mod itself, `claude --p
 
 The first repo is `brainRoot` from `brain.config.json` (see [`docs/mods.md`](../../../docs/mods.md)). Generate the file with `python3 core/scripts/make_config.py`.
 
-The file is found in this order ([docs/mods.md](../../../docs/mods.md) § Config lookup): `PM_BRAIN_CONFIG`, then `BRAIN_CONFIG`, then `brain.config.json` in the session folder or a folder above it, then the `~/.claude/pm-brain.json` pointer that `make_config.py --register` writes. No file found: it shows the repos in the options, else the working directory's repo. Inside a brain with no file, one toast per session says to run `core/scripts/make_config.py`.
+The file is found in this order ([docs/mods.md](../../../docs/mods.md) § Config lookup): `PM_BRAIN_CONFIG`, then `BRAIN_CONFIG`, then `brain.config.json` in the session folder or a folder above it, then the `pm-brain.json` pointer that `make_config.py --register` writes (in the `.claude` folder of `PM_BRAIN_HOME`, or in `CLAUDE_CONFIG_DIR`, when set; then in `~/.claude`). No file found: it shows the repos in the options, else the working directory's repo. Inside a brain with no file, one toast per session says to run `core/scripts/make_config.py`.
 
 Options, in `/config` or `settings.json` under `pluginConfigs["save-check@pmind"].options`:
 
@@ -36,7 +36,7 @@ Options, in `/config` or `settings.json` under `pluginConfigs["save-check@pmind"
 | --- | --- | --- |
 | `repos` | empty | Extra repo paths shown after the brain. Relative paths start at the working directory. Paths that do not exist are skipped. |
 | `versionCheck` | `true` | Turns the version-bump warning on or off. It runs only if the mods folder exists. |
-| `pluginsFolder` | `mods` | The folder holding one mod per child folder. Relative paths start at `brainRoot`. |
+| `pluginsFolder` | `core/mods` | The folder holding one mod per child folder. Relative paths start at `brainRoot`. |
 
 ## Trust
 

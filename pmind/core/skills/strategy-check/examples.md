@@ -9,7 +9,7 @@ Kestrin: "are we drifting?"
 ## What it does
 
 1. Numbers every clause in `knowledge/strategy.md` and quotes each
-2. Reads the last 10 decisions, 14 days of `source/` and `notes/`, and competitor files changed in 30 days
+2. Reads decisions since the strategy's "Last reviewed" date (no date: the last 10), 14 days of `source/` and `notes/`, and competitor files changed in 30 days
 3. Sorts each pressure: drift, stated divergence, or watch item
 4. Drafts no new tension: the templates signal has one source, under the bar
 

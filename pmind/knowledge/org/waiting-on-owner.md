@@ -12,4 +12,4 @@ Only what waits on the owner: a decision, a send, a go, a review. Read and ranke
 
 <!-- Parked per core/rules/unclear-items.md: - <date> <item>. Missing: <what>. Who would know: <name>. Source: <link> -->
 
-<!-- Closed items leave this file: each moves verbatim, with Closed <date>: "<verbatim quote>" Source: <link>, to this month's closed log per core/rules/open-items.md. -->
+<!-- Closed items leave this file: each moves verbatim, with Closed <date>, <who>: "<verbatim quote>" Source: <link>. Was: <item>, to this month's closed log per core/rules/open-items.md. -->

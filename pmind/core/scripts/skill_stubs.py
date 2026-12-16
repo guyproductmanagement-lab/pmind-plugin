@@ -30,7 +30,7 @@ def skills(root):
 
 
 def stub(skill_dir):
-    fm = front_matter((skill_dir / "SKILL.md").read_text("utf-8"))
+    fm = front_matter((skill_dir / "SKILL.md").read_text("utf-8"))[0]
     name = skill_dir.name
     desc = " ".join((fm.get("description") or "").split())
     return (f"---\nname: {name}\ndescription: >-\n  {desc}\n---\n\n"

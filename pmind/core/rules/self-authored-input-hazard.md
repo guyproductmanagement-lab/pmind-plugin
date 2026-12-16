@@ -4,7 +4,7 @@ The brain writes text, that text lands in a shared artifact (sheet, deck, doc, t
 
 ## The rule
 
-A claim is the owner's only if a `source/` file or `notes/` holds the owner's words. Proof that the owner asked for a piece of work also counts from a work-log or commit line saying so, or a decision record. No anchor, no attribution.
+A claim is the owner's only if a `source/` file or `notes/` holds the owner's words. That includes proof that the owner asked for a piece of work. A work-log or commit line the agent wrote is not proof the owner asked: it is brain-written text, the loop this rule bans. Not proof either: a tag with the owner's name, a "surfaced <date>" line, or a prior session's phrasing. No anchor, no attribution.
 
 Applies to every attributed thing: a name, a scope line, a why, a success criterion, a status, a priority.
 

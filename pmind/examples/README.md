@@ -80,4 +80,4 @@ In a scratch folder, not your real brain (on Windows, write `py -3` for `python3
 6. Ask "what did customers say about offline edits?"; the answer should cite the digest and both `source/` files
 7. Ask "stress test drafts/2026-11-07-prd-offline-edits.md"; it should pass
 
-`/load` points `~/.claude` at the demo and, after asking you once, copies its commands and skills there. When you are done, run `python3 core/scripts/uninstall.py` in the demo, then delete the folder. Run `/load` in your real brain to point `~/.claude` back at it.
+`/load` never asks about or copies anything into `~/.claude` ([`.claude/commands/load.md`](../.claude/commands/load.md)): inside the demo folder its commands and `.claude/skills/` stubs already work. If you ran `core/scripts/install.py` in the demo to use it from other folders, run `python3 core/scripts/uninstall.py` there when you are done, then delete the folder.
