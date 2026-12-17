@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-import contextlib, io, shutil, sys, tempfile, unittest
+import contextlib, io, json, os, shutil, sys, tempfile, unittest
+from unittest import mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -17,9 +18,22 @@ class AnswerCheckTest(unittest.TestCase):
         (self.root / "decisions").mkdir()
         (self.root / "decisions/2026-01-05-export.md").write_text("# Decision record: export\n", encoding="utf-8")
         (self.root / "drafts").mkdir()
+        # The fire log goes into this folder, never the real brain's (lib.find_config reads PM_BRAIN_CONFIG first).
+        self.config = self.root / "brain.config.json"
+        self.set_fires(self.root / "fires")
+        env = mock.patch.dict(os.environ, {"PM_BRAIN_CONFIG": str(self.config)})
+        env.start()
+        self.addCleanup(env.stop)
 
     def tearDown(self):
         shutil.rmtree(self.root, ignore_errors=True)
+
+    def set_fires(self, d):
+        self.config.write_text(json.dumps({"brainRoot": ".", "fires": {"dir": str(d)}}), encoding="utf-8")
+
+    def fires(self):
+        d = self.root / "fires"
+        return [json.loads(l) for f in sorted(d.glob("*.jsonl")) for l in f.read_text("utf-8").splitlines()] if d.is_dir() else []
 
     def run_on(self, text, *extra):
         f = self.root / "drafts/answer.md"
@@ -68,6 +82,24 @@ class AnswerCheckTest(unittest.TestCase):
                                       "--write")
         self.assertNotIn("## Empty", out)
         self.assertEqual(f.read_text(encoding="utf-8"), out)
+
+    def test_fire_line_per_drop_reason_and_a_failed_write_changes_nothing(self):
+        text = "- ok [d](../decisions/2026-01-05-export.md)\n- Customers love it\n- And more\n"
+        code, out, err, _ = self.run_on(text)
+        got = self.fires()
+        self.assertEqual(len(got), 1, got)
+        line = {k: v for k, v in got[0].items() if k not in ("date", "machine", "platform")}
+        self.assertEqual(line, {"mod": "answer_check", "check": "answer-check", "answer": "warn",
+                                "detail": "no source x2: answer.md"})
+        self.assertRegex(got[0]["date"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
+        code2, _, _, _ = self.run_on("- nope\n")
+        self.assertEqual(code2, 1)
+        self.assertEqual({k: self.fires()[-1][k] for k in ("answer", "detail")},
+                         {"answer": "block", "detail": "not in the sources: answer.md"})
+        blocked = self.root / "blocked"
+        blocked.write_text("a file, so no folder can be made under it", encoding="utf-8")
+        self.set_fires(blocked / "fires")
+        self.assertEqual(self.run_on(text)[:3], (code, out, err))
 
     def test_usage(self):
         with contextlib.redirect_stderr(io.StringIO()):

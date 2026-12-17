@@ -1,7 +1,7 @@
 """Every scheduled job prompt under core/scripts/jobs/prompts/ keeps a job inside its limits.
 
 A job runs with nobody at the keyboard, so its front matter is the only fence: dontAsk mode,
-no shell or web, and no allowed tool that can send, post or change a ticket. The brief job
+no shell beyond exact brain-script commands, no web, and no allowed tool that can send, post or change a ticket. The brief job
 also writes only its draft, the prep drafts and its recurring-reads row, and never commits.
 """
 import pathlib
@@ -14,6 +14,7 @@ import unittest
 ENGINE = pathlib.Path(__file__).resolve().parents[3]
 JOBS = ENGINE / "core" / "scripts" / "jobs"
 PROMPTS = JOBS / "prompts"
+SCOPED_BASH = re.compile(r"^Bash\((py -3|python3) core/scripts/[a-z_]+\.py [a-z]+\)$")
 WRITE_WORDS = re.compile(r"send|post|create|update|delete|save|reply|forward|trash|share|respond|schedule", re.I)
 
 
@@ -58,8 +59,14 @@ class JobPromptTest(unittest.TestCase):
                 self.assertIsNotNone(fm, "no front matter block")
                 self.assertEqual(fm.get("permission-mode"), "dontAsk")
                 deny = [t.strip() for t in fm.get("disallowed-tools", "").split(",")]
-                for tool in ("Bash", "WebFetch", "WebSearch"):
+                for tool in ("WebFetch", "WebSearch"):
                     self.assertIn(tool, deny)
+                shell = [t.strip() for t in fm.get("allowed-tools", "").split(",") if t.strip().startswith("Bash")]
+                if shell:  # only exact brain-script commands, never a whole shell
+                    for tool in shell:
+                        self.assertRegex(tool, SCOPED_BASH, f"shell not scoped to one brain script command: {tool}")
+                else:
+                    self.assertIn("Bash", deny)
                 self.assertTrue(fm.get("max-budget-usd"), "no budget cap")
                 for tool in fm.get("allowed-tools", "").split(","):
                     tool = tool.strip()
@@ -79,6 +86,19 @@ class JobPromptTest(unittest.TestCase):
         self.assertIn("already run today", body)
         self.assertTrue((ENGINE / ".claude/commands/brief.md").is_file())
         self.assertIn("| Daily brief |", (ENGINE / "knowledge/org/recurring-reads.md").read_text(encoding="utf-8"))
+
+    def test_prune_job_runs_only_scores_and_writes_nothing_itself(self):
+        fm, body = front_matter(PROMPTS / "prune.md")
+        allowed = [t.strip() for t in fm["allowed-tools"].split(",")]
+        for tool in allowed:
+            if tool.startswith("Bash"):
+                self.assertIn("core/scripts/scores.py", tool)
+        self.assertNotIn("Write", allowed)
+        self.assertNotIn("Edit", allowed)
+        self.assertIn("drafts/@TODAY@-prune.md", body)
+        self.assertIn("knowledge/org/scores.md", body)
+        self.assertIn("already run today", body)
+        self.assertIn("| Brain prune | monthly |", (ENGINE / "knowledge/org/recurring-reads.md").read_text(encoding="utf-8"))
 
     def test_readme_lists_every_shipped_job(self):
         readme = (JOBS / "README.md").read_text(encoding="utf-8")

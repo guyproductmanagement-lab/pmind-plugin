@@ -6,7 +6,8 @@ Builds a throwaway brain in a temp folder, feeds the hook PostToolUse payloads,
 checks exit codes and messages, then runs it over every shipped knowledge/ and
 decisions/ file of this repo: none may block.
 """
-import json, shutil, subprocess, sys, tempfile, unittest
+import json, os, shutil, subprocess, sys, tempfile, unittest
+from unittest import mock
 from pathlib import Path
 
 HOOKS = Path(__file__).resolve().parents[1]
@@ -111,6 +112,15 @@ class HookTest(unittest.TestCase):
         shutil.copy(REPO / "decisions" / "_SCHEMA.md", b / "decisions" / "_SCHEMA.md")
         (b / "source/interviews/2026-01-02-a.md").write_text("verbatim\nCSM: We expect it | soon.\n", encoding="utf-8")
         self.b = b
+        # Fire lines from every run go to this folder, never the real brain's: PM_BRAIN_CONFIG is read
+        # first, so the shipped-files run over this repo logs here too.
+        cfg = self.tmp / "fires-config" / "brain.config.json"
+        cfg.parent.mkdir()
+        cfg.write_text(json.dumps({"brainRoot": ".", "fires": {"dir": str(self.tmp / "test-fires")}}), encoding="utf-8")
+        env = mock.patch.dict(os.environ, {"PM_BRAIN_CONFIG": str(cfg)})
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("BRAIN_CONFIG", None)
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -374,6 +384,31 @@ class HookTest(unittest.TestCase):
                      GOOD_DECISION.replace("[src: chat only]", "[src: relayed, Sam, 2026-01-04]"))
         code, _, err = run(write_payload(p))
         self.assertEqual(code, 0, err)
+
+    def test_fire_line_per_test_and_a_failed_write_changes_nothing(self):
+        # No PM_BRAIN_CONFIG: the brain.config.json is found from the written file up.
+        os.environ.pop("PM_BRAIN_CONFIG")
+        (self.b / "brain.config.json").write_text(json.dumps({"brainRoot": "."}), encoding="utf-8")
+        p = self.put("decisions/2026-01-05-export.md",
+                     GOOD_DECISION.replace("[src: chat only]", "because I said so"))
+        code, out, err = run(write_payload(p))
+        self.assertEqual(code, 2)
+        logs = list((self.b / ".pm-brain" / "mod-fires").glob("*.jsonl"))
+        self.assertEqual(len(logs), 1)
+        got = [json.loads(l) for l in logs[0].read_text("utf-8").splitlines()]
+        self.assertEqual([{k: v for k, v in f.items() if k not in ("date", "machine", "platform")} for f in got],
+                         [{"mod": "validate_brain_file", "check": "validate-brain-file", "answer": "block",
+                           "detail": "source-tag x1: decisions/2026-01-05-export.md"}])
+        self.assertEqual(run(write_payload(self.put("decisions/2026-01-06-ok.md", GOOD_DECISION)))[0], 0)
+        self.assertEqual(len(logs[0].read_text("utf-8").splitlines()), 1, "a clean file logs nothing")
+        (self.b / "blocked").write_text("a file, so no folder can be made under it", encoding="utf-8")
+        (self.b / "brain.config.json").write_text(json.dumps({"brainRoot": ".", "fires": {"dir": "blocked/fires"}}),
+                                                  encoding="utf-8")
+        self.assertEqual(run(write_payload(p)), (code, out, err))
+        # outside any brain config: the result is the same and nothing is logged
+        (self.b / "brain.config.json").unlink()
+        self.assertEqual(run(write_payload(p)), (code, out, err))
+        self.assertEqual(len(logs[0].read_text("utf-8").splitlines()), 1)
 
     def test_shipped_files_do_not_block(self):
         # In the engine every knowledge/ and decisions/ file ships. In an installed brain those

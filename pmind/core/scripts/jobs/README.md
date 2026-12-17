@@ -18,6 +18,7 @@ Run a brain job with nobody at the keyboard: a weekly digest, a data pull, an in
 | --- | --- | --- |
 | `weekly-digest` | The week's waiting items, done-log rows, decisions and data learnings | `drafts/YYYY-MM-DD-weekly-digest.md` |
 | `brief` | [`/brief`](../../../.claude/commands/brief.md) unattended: what changed, what is due today, what needs a reply; `/prep` drafts for tomorrow's 1:1s when PERSONAL.md says `1:1 prep: day before` | `drafts/YYYY-MM-DD-brief.md`, prep drafts, new asks in `knowledge/org/waiting-on-owner.md`, the `Daily brief` and `Chat mentions` rows of `knowledge/org/recurring-reads.md` |
+| `prune` | `core/scripts/scores.py score` then `prune`: the monthly ranked list of lessons, rules and checks to archive or promote ([`_learn.md`](../../skills/_learn.md) § Monthly prune); its only shell is those two commands, and it moves nothing | `knowledge/org/scores.md`, `drafts/YYYY-MM-DD-prune.md` |
 
 The `brief` job reads only the files in the brain until you add your tools' read tools to its `allowed-tools`, each by exact name (`claude mcp list` shows them). A tool left out shows under the brief's Skipped. Once it is scheduled, write `runner: core/scripts/jobs brief job` in the `Daily brief` row, so `/load` reads the job's draft instead of running `/brief` again.
 

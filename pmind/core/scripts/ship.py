@@ -54,7 +54,8 @@ changed line is listed. Tier from the library's edit-of row.
 
 Every hit logs one fire line (<brain>/.pm-brain/mod-fires/<YYYY-MM>.jsonl, or config fires.dir;
 the core/mods/shared/fires.ts format, mod "ship") and names its rule from config checks.<id>.rule, else
-its row's rule. --check logs nothing and writes nothing.
+its row's rule; each deslop rewrite applied logs one deslop-rewrite line (detail: the rewrite's
+name). --check logs nothing and writes nothing.
 Ticket kind: the bullet marker is config ticketTool.bulletMarker ("*" when unset).
 Exit 0 shipped (receipt written or reused, or --sent done), 1 a block or an empty check library
 (no checks.json rows: nothing would be checked), 2 usage or read error.
@@ -64,7 +65,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import difflib, hashlib, json, os, pathlib, platform, re, shutil, subprocess, sys
+import difflib, hashlib, json, pathlib, re, shutil, subprocess, sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 ENGINE = HERE.parents[1]
@@ -153,17 +154,7 @@ def find_config(arg, draft: pathlib.Path):
         if not p.is_file():
             raise Usage(f"--config {arg}: not found")
         return p.resolve()
-    for var in ("PM_BRAIN_CONFIG", "BRAIN_CONFIG"):
-        v = os.environ.get(var)
-        if v and pathlib.Path(v).is_file():
-            return pathlib.Path(v).resolve()
-    for start in (draft.parent, pathlib.Path.cwd()):
-        for d in [start, *start.parents]:
-            if (d / CONFIG_NAME).is_file():
-                return (d / CONFIG_NAME).resolve()
-    # The make_config.py --register pointer, in brain-config.ts pointerFiles order.
-    import claude_config
-    return claude_config.read_pointer()
+    return lib.find_config(draft)
 
 
 def brain_root(config_path, config) -> pathlib.Path | None:
@@ -235,13 +226,7 @@ FIRES_DEFAULT = ".pm-brain/mod-fires"  # inside the brain; .pm-brain/ is gitigno
 def resolve_fires(config: dict, brain) -> None:
     """Pin config fires.dir to an absolute folder: config fires.dir (a relative one is read from
     the brain root), else <brain>/.pm-brain/mod-fires. No brain and no absolute dir: no fire log."""
-    d = str((config.get("fires") or {}).get("dir") or "")
-    p = expand(d) if d else None
-    if p is not None and not p.is_absolute():
-        p = brain / p if brain is not None else None
-    if p is None and brain is not None:
-        p = brain / FIRES_DEFAULT
-    config["fires"] = dict(config.get("fires") or {}, dir=str(p) if p is not None else "")
+    config["fires"] = dict(config.get("fires") or {}, dir=lib.fires_dir(config, brain))
 
 
 def meeting_patterns(config: dict) -> list:
@@ -265,26 +250,8 @@ def meeting_ids(text: str, pats) -> list:
 
 
 def fire(config: dict, check: str, answer: str, rule, detail: str = "") -> None:
-    """One line in the fire log, the core/mods/shared/fires.ts format. Never raises."""
-    try:
-        now = dt.datetime.now(dt.timezone.utc)
-        d = (config.get("fires") or {}).get("dir")
-        if not d:
-            return
-        folder = expand(d)
-        folder.mkdir(exist_ok=True, parents=True)
-        plat = {"win32": "windows", "darwin": "darwin"}.get(sys.platform, sys.platform)
-        line = {"date": now.strftime("%Y-%m-%dT%H:%M:%S.") + f"{now.microsecond // 1000:03d}Z",
-                "machine": (os.environ.get("COMPUTERNAME") or os.environ.get("HOSTNAME") or platform.node() or plat).strip(),
-                "platform": plat, "mod": "ship", "check": check, "answer": lib.fire_answer(answer)}
-        if rule:
-            line["rule"] = rule
-        if detail:
-            line["detail"] = " ".join(detail.split())[:200]
-        with open(folder / f"{now.strftime('%Y-%m')}.jsonl", "a", encoding="utf-8", newline="\n") as fh:
-            fh.write(json.dumps(line, ensure_ascii=False) + "\n")
-    except Exception:  # noqa: BLE001
-        pass
+    """One line in the fire log, the core/mods/shared/fires.ts format (lib.write_fire). Never raises."""
+    lib.write_fire((config.get("fires") or {}).get("dir"), "ship", check, answer, rule, detail)
 
 
 # --- receipts ------------------------------------------------------------------------------
@@ -845,6 +812,8 @@ def run(a) -> int:
             draft.write_bytes(new.encode("utf-8"))
             text = new
         report.append("fixes: " + (", ".join(f"{n} x{c}" for n, c, _w in applied) if applied else "nothing to rewrite"))
+        for n in dict.fromkeys(n for n, c, _w in applied if c):  # one fire line per rewrite applied
+            fire(config, "deslop-rewrite", "warn", rule_for("deslop-rewrite", config, rows), n)
     elif fmt == "md":
         _new, applied = D.rewrite(text, fmt="md", dest=dest, marker=ticket_marker(config), style=writing_style(config))
         report.append("fixes (--check, not applied): " + (", ".join(f"{n} x{c}" for n, c, _w in applied) if applied else "nothing"))

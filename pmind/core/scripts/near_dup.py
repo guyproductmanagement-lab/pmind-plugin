@@ -8,7 +8,8 @@ Usage: near_dup.py <root> [--threshold T] [--exclude DIR]...
   --exclude DIR   skip any file with a folder of this name in its path (repeatable)
 
 Skipped: .full.md files, anything under an archive/ folder (and .git, node_modules),
-YAML front matter, and lines under 6 words.
+YAML front matter, headings (a shared section name is not a shared rule), lines under 6
+words, and lines with under 3 words that are not numbers (date lists such as Recurred: lines).
 
 Method: each line is lowercased, punctuation is dropped, stopwords are dropped, and what is
 left becomes a set of words. Two lines from different files are a pair when the Jaccard score
@@ -29,6 +30,7 @@ from collections import defaultdict
 
 DEFAULT_THRESHOLD = 0.8
 MIN_WORDS = 6
+MIN_TEXT_WORDS = 3  # words that are not numbers; a list of dates is not a rule
 SKIP_DIRS = {"archive", ".git", "node_modules"}
 
 STOPWORDS = frozenset("""
@@ -85,8 +87,12 @@ def file_lines(path):
                 start = i + 1
                 break
     for i in range(start, len(lines)):
-        if len(words(lines[i])) >= MIN_WORDS:
-            yield i + 1, lines[i]
+        line = lines[i]
+        if line.lstrip().startswith("#"):
+            continue
+        w = words(line)
+        if len(w) >= MIN_WORDS and sum(1 for x in w if not x.isdigit()) >= MIN_TEXT_WORDS:
+            yield i + 1, line
 
 
 def find_pairs(root, threshold=DEFAULT_THRESHOLD, exclude=()):

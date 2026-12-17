@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-import contextlib, io, shutil, sys, tempfile, unittest
+import contextlib, io, json, os, shutil, sys, tempfile, unittest
+from unittest import mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -33,6 +34,19 @@ class PullCheckTest(unittest.TestCase):
         self.write("README.md", README.format(checked="audit agent, 2026-05-04, pass: joins and window right"))
         self.write("01-active.sql", "SELECT count(*) AS n FROM accounts\n")
         self.write("01-active.tsv", "n\n412\n")
+        # The fire log goes next to the pull folder, never the real brain's (PM_BRAIN_CONFIG comes first).
+        self.config = self.dir.parent / "brain.config.json"
+        self.set_fires(self.dir.parent / "fires")
+        env = mock.patch.dict(os.environ, {"PM_BRAIN_CONFIG": str(self.config)})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def set_fires(self, d):
+        self.config.write_text(json.dumps({"brainRoot": ".", "fires": {"dir": str(d)}}), encoding="utf-8")
+
+    def fires(self):
+        d = self.dir.parent / "fires"
+        return [json.loads(l) for f in sorted(d.glob("*.jsonl")) for l in f.read_text("utf-8").splitlines()] if d.is_dir() else []
 
     def tearDown(self):
         shutil.rmtree(self.dir.parent, ignore_errors=True)
@@ -227,6 +241,22 @@ class PullCheckTest(unittest.TestCase):
         code, out = self.run_main("--answer", str(ans))
         self.assertEqual(code, 1)
         self.assertIn("the reviewer's re-run", out)
+
+    def test_fire_line_per_problem_kind_and_a_failed_write_changes_nothing(self):
+        self.assertEqual(self.run_main()[0], 0)
+        self.assertEqual(self.fires(), [], "a pass logs nothing")
+        (self.dir / "01-active.rerun.tsv").unlink()
+        self.write("02-more.sql", "SELECT 1\n")
+        code, out = self.run_main()
+        self.assertEqual(code, 1)
+        got = [{k: v for k, v in f.items() if k not in ("date", "machine", "platform")} for f in self.fires()]
+        self.assertEqual(got, [
+            {"mod": "pull_check", "check": "pull-check", "answer": "block", "detail": "no-output x1: 2026-05-04-active"},
+            {"mod": "pull_check", "check": "pull-check", "answer": "block", "detail": "rerun x1: 2026-05-04-active"}])
+        blocked = self.dir.parent / "blocked"
+        blocked.write_text("a file, so no folder can be made under it", encoding="utf-8")
+        self.set_fires(blocked / "fires")
+        self.assertEqual(self.run_main(), (code, out))
 
     def test_usage(self):
         with contextlib.redirect_stderr(io.StringIO()):

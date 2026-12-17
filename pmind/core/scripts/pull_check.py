@@ -33,6 +33,9 @@ is either worked out from saved output (say how on its source line) or cut: it c
 was not saved.
 
 Prints one line per problem, then "pull check: passed" or "pull check: failed (N)".
+A failed run logs one fire line per problem kind (check pull-check, answer block; detail: the kind,
+its count and the folder); notes log one warn line (core/scripts/checks/lib.py § Fire log, the
+brain.config.json found from the pull folder). A pass logs nothing.
 Exit 0 passed, 1 failed, 2 usage error. Python 3, standard library only.
 """
 from __future__ import annotations
@@ -293,6 +296,48 @@ def check(folder: Path, answer: str | None = None) -> list[str]:
     return problems
 
 
+# The kind of each problem, for its fire line: first match wins, on the problem text check() writes.
+KINDS = (
+    ("answer-cite", re.compile(r"^answer ")),
+    ("readme", re.compile(r"^README\.md (missing|has no \"- Checked by)")),
+    ("checked-by", re.compile(r'^"Checked by"')),
+    ("answer-query", re.compile(r'"Answer query"|"- Answer query:"|answer query uses ROLLUP')),
+    ("answer-shape", re.compile(r'"- Answer shape:"|but the Answer shape pins')),
+    ("context-row", re.compile(r"is a total or context row")),
+    ("layout", re.compile(r"no subfolders|not a numbered query or output file")),
+    ("no-query", re.compile(r"^no query file|output with no query file")),
+    ("no-output", re.compile(r"no raw output next to it")),
+    ("empty-output", re.compile(r"empty, or a header with no row")),
+    ("readme-files", re.compile(r"not named in the README")),
+    ("rerun", re.compile(r"re-run")),
+)
+
+
+def problem_kind(problem: str) -> str:
+    return next((k for k, rx in KINDS if rx.search(problem)), "other")
+
+
+def log_fires(folder: Path, problems: list[str], notes: int) -> None:
+    """The fire lines for one run (lib.fire_lines). Never raises, prints nothing."""
+    try:
+        kinds: dict[str, int] = {}
+        for p in problems:
+            k = problem_kind(p)
+            kinds[k] = kinds.get(k, 0) + 1
+        fires = [("pull-check", "block", f"{k} x{n}: {folder.name}") for k, n in kinds.items()]
+        if notes:
+            fires.append(("pull-check", "warn", f"untraced-number x{notes}: {folder.name}"))
+        if not fires:
+            return
+        checks = str(Path(__file__).resolve().parent / "checks")
+        if checks not in sys.path:
+            sys.path.insert(1, checks)
+        import lib
+        lib.fire_lines([folder], "pull_check", fires)
+    except Exception:  # noqa: BLE001  a failed log changes no answer
+        pass
+
+
 def main(argv: list[str]) -> int:
     args = list(argv)
     answer_file = None
@@ -314,10 +359,11 @@ def main(argv: list[str]) -> int:
     problems = check(folder, answer)
     for p in problems:
         print(f"- {p}")
-    if answer is not None:
-        for n in untraced(answer, folder):
-            print(f"note: {n} is in no saved output (as a value, a column total, or a ratio or percent of "
-                  "two values): show how it is worked out from saved output, or save the query it came from")
+    notes = untraced(answer, folder) if answer is not None else []
+    for n in notes:
+        print(f"note: {n} is in no saved output (as a value, a column total, or a ratio or percent of "
+              "two values): show how it is worked out from saved output, or save the query it came from")
+    log_fires(folder.resolve(), problems, len(notes))
     print("pull check: passed" if not problems else f"pull check: failed ({len(problems)})")
     return 0 if not problems else 1
 

@@ -72,7 +72,7 @@ this refuses to run on them rather than mangling them.
 
 from __future__ import annotations
 
-import json, os, pathlib, re, sys
+import json, pathlib, re, sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import deslop_structural as S  # noqa: E402  - the counting and parsing half, same rule set
@@ -233,18 +233,11 @@ def find_config(start=None, arg=None):
     if arg:
         p = pathlib.Path(arg).expanduser()
         return p.resolve() if p.is_file() else None
-    for var in ("PM_BRAIN_CONFIG", "BRAIN_CONFIG"):
-        v = os.environ.get(var)
-        if v and pathlib.Path(v).is_file():
-            return pathlib.Path(v).resolve()
-    starts = [pathlib.Path(start).resolve().parent] if start else []
-    for st in starts + [pathlib.Path.cwd()]:
-        for d in [st, *st.parents]:
-            if (d / CONFIG_NAME).is_file():
-                return (d / CONFIG_NAME).resolve()
-    # The make_config.py --register pointer, in brain-config.ts pointerFiles order.
-    import claude_config
-    return claude_config.read_pointer()
+    checks = str(pathlib.Path(__file__).resolve().parent / "checks")
+    if checks not in sys.path:
+        sys.path.insert(1, checks)
+    import lib  # the one lookup, shared with ship.py and the fire log
+    return lib.find_config(*([pathlib.Path(start).resolve()] if start else []))
 
 
 def config_writing(path):

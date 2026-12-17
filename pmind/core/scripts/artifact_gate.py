@@ -37,9 +37,8 @@ an unreadable file (an artifact that cannot be read is never cleared). Python 3.
 from __future__ import annotations
 
 import argparse
-import datetime as dt
 import html as htmllib
-import json, os, pathlib, platform, re, shutil, subprocess, sys, zipfile
+import json, pathlib, re, shutil, subprocess, sys, zipfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "checks"))
@@ -286,32 +285,9 @@ def settings(config: dict, cid: str) -> dict:
     return {k: c[k] for k in DEFAULTS if isinstance(c, dict) and isinstance(c.get(k), (int, float))}
 
 
-def _home() -> pathlib.Path:
-    import claude_config  # one home-folder rule for every script
-    return claude_config.home_folder()
-
-
 def fire(config: dict, check: str, answer: str, rule, detail: str = "") -> None:
-    """One line in the fire log, the core/mods/shared/fires.ts format. Never raises."""
-    try:
-        now = dt.datetime.now(dt.timezone.utc)
-        d = str((config.get("fires") or {}).get("dir") or "")
-        if not d:
-            return
-        folder = _home() / d[2:] if d.startswith(("~/", "~\\")) else pathlib.Path(d)
-        folder.mkdir(exist_ok=True, parents=True)
-        plat = {"win32": "windows", "darwin": "darwin"}.get(sys.platform, sys.platform)
-        line = {"date": now.strftime("%Y-%m-%dT%H:%M:%S.") + f"{now.microsecond // 1000:03d}Z",
-                "machine": (os.environ.get("COMPUTERNAME") or os.environ.get("HOSTNAME") or platform.node() or plat).strip(),
-                "platform": plat, "mod": MOD, "check": check, "answer": lib.fire_answer(answer)}
-        if rule:
-            line["rule"] = rule
-        if detail:
-            line["detail"] = " ".join(detail.split())[:200]
-        with open(folder / f"{now.strftime('%Y-%m')}.jsonl", "a", encoding="utf-8", newline="\n") as fh:
-            fh.write(json.dumps(line, ensure_ascii=False) + "\n")
-    except Exception:  # noqa: BLE001
-        pass
+    """One line in the fire log, the core/mods/shared/fires.ts format (lib.write_fire). Never raises."""
+    lib.write_fire(str((config.get("fires") or {}).get("dir") or ""), MOD, check, answer, rule, detail)
 
 
 # --- the scan ------------------------------------------------------------------------------

@@ -203,6 +203,27 @@ class Kinds(unittest.TestCase):
         self.assertEqual(len(logs), 1)
         self.assertFalse((self.b.home / ".claude" / "mod-fires").exists())
 
+    def test_deslop_rewrite_logs_one_fire_line_and_a_failed_write_changes_nothing(self):
+        d = self.b.brain / "drafts" / "rewrite.md"
+        text = "---\nkind: post\n---\nWe moved fast in order to ship, and in order to learn.\n"
+        d.write_text(text, encoding="utf-8")
+        code, out = self.b.shipj(d)
+        self.assertNotIn("in order to", d.read_text("utf-8"))
+        got = [{k: v for k, v in f.items() if k not in ("date", "machine", "platform")}
+               for f in self.b.fires() if f["check"] == "deslop-rewrite"]
+        self.assertEqual(got, [{"mod": "ship", "check": "deslop-rewrite", "answer": "warn", "detail": "in-order-to"}])
+        cfg = json.loads(self.b.config.read_text("utf-8"))
+        (self.b.root / "blocked").write_text("a file, so no folder can be made under it", encoding="utf-8")
+        cfg["fires"] = {"dir": str(self.b.root / "blocked" / "fires")}
+        self.b.config.write_text(json.dumps(cfg), encoding="utf-8")
+        for f in self.b.root.joinpath("receipts").glob("*.json"):
+            f.write_text("{}", encoding="utf-8")  # no reused receipt: the second run checks again
+        d.write_text(text, encoding="utf-8")
+        code2, out2 = self.b.shipj(d)
+        self.assertEqual(code2, code)
+        self.assertEqual(out2["hits"], out["hits"])
+        self.assertEqual(d.read_text("utf-8"), text.replace("in order to", "to"))
+
     def test_deslop_bullet_flags_stay_without_library_rows(self):
         rows = [r for r in ROWS if r["id"] not in ("bullet-words", "joined-bullet")]
         (self.b.brain / "company" / "checks.json").write_text(json.dumps({"version": 1, "checks": rows}),

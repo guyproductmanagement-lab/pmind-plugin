@@ -15,7 +15,9 @@ with nothing kept under it goes too. When nothing is kept, the answer is "Not in
 
 Prints the kept answer on stdout and one line per drop on stderr; --write puts the kept answer
 back into the file. Exit 0 when something is kept, 1 when the answer is "Not in the sources.",
-2 on a usage error. Python 3, standard library only.
+2 on a usage error. A run that drops lines logs one fire line per drop reason (check answer-check,
+answer warn); "Not in the sources." logs one block line (core/scripts/checks/lib.py § Fire log,
+the brain.config.json found from the answer file, then --brain). Python 3, standard library only.
 """
 import re, sys
 from pathlib import Path
@@ -97,6 +99,29 @@ def check(text, base, root):
     return out, drops
 
 
+def log_fires(starts, kept, drops, name):
+    """The fire lines for one run (lib.fire_lines). Never raises, prints nothing."""
+    if kept == [NOT_IN]:
+        fires = [("answer-check", "block", f"not in the sources: {name}")]
+    else:
+        kinds = {}
+        for d in drops:
+            m = re.match(r"dropped \((broken link|no source)", d)
+            k = m.group(1) if m else "dropped"
+            kinds[k] = kinds.get(k, 0) + 1
+        fires = [("answer-check", "warn", f"{k} x{n}: {name}") for k, n in kinds.items()]
+    if not fires:
+        return
+    try:
+        checks = str(Path(__file__).resolve().parent / "checks")
+        if checks not in sys.path:
+            sys.path.insert(1, checks)
+        import lib
+        lib.fire_lines(starts, "answer_check", fires)
+    except Exception:  # noqa: BLE001  a failed log changes no answer
+        pass
+
+
 def main(argv):
     args = list(argv)
     write = "--write" in args
@@ -117,6 +142,7 @@ def main(argv):
     kept, drops = check(f.read_text(encoding="utf-8-sig"), f.parent, root.resolve())
     for d in drops:
         print(d, file=sys.stderr)
+    log_fires([f, root], kept, drops, f.name)
     result = "\n".join(kept) + "\n"
     if write:
         f.write_text(result, encoding="utf-8")

@@ -75,12 +75,13 @@ You are a subagent. Do not load the brain AGENTS.md or INDEX.md. Em dashes per P
 Audit slice <letter> <name> of the brain at <path>, commit <sha>. Files: <folders from the table>.
 Owner rulings to respect: <paste from the last audit's Owner's calls>.
 Last audit's findings for this slice: <paste>. Mark each fixed, not moved or reversed, with the commit.
+Evidence besides the files: knowledge/org/scores.md and the latest drafts/*-prune.md (core/scripts/scores.py); their rows for your files count as evidence.
 
 Find, quoting file and line for each:
 a. Contradictions: two files, or two lines, that cannot both be true. Say which has the later dated source.
 b. Stale: dates, counts, owners, statuses or links that newer files contradict. A number that moved between two dated files is not a contradiction: name the latest and mark the earlier superseded
 c. Broken: dead links, scripts or hooks that fail, steps that point at missing files
-d. Done or unused: files with no inbound link and no commit in 60 days, closed threads, superseded drafts
+d. Done or unused: files with no inbound link and no commit in 60 days, closed threads, superseded drafts, lines a scores.md or prune verdict marks harmful, stale or unused
    Dormant: a rule about a project, metric or pipeline the owner no longer works on, even with no line saying it ended; it archives next to the work it serves
 e. Duplicates: the same rule or fact in two places, worded differently
 f. Only-home facts: a number, date or owner quote that lives only in a draft or a file you would archive

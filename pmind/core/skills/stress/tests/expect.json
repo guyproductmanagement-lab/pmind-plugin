@@ -38,5 +38,8 @@
       "Proposed",
       "Not checks"
     ]
-  }
+  },
+  "path_ok": [
+    "knowledge/org/scores.md"
+  ]
 }

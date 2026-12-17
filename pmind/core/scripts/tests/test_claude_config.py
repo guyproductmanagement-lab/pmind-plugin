@@ -134,7 +134,9 @@ class PointerLookupTest(ConfigDirEnv):
         self.assertIsNone(self.find())
 
     def test_artifact_gate_home_is_the_shared_rule(self):
-        self.assertEqual(artifact_gate._home(), self.home)
+        # The gate's fire log reads `~/` through the check library's writer (checks/lib.py § Fire log).
+        self.assertEqual(artifact_gate.lib.home_folder(), self.home)
+        self.assertEqual(artifact_gate.lib.expand_home("~/x"), self.home / "x")
 
 
 if __name__ == "__main__":

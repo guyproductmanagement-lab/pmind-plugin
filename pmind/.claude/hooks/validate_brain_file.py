@@ -31,6 +31,11 @@ Warns (exit 0, one line of added context): relative links that do not resolve ye
 a decision file name that is not YYYY-MM-DD-<slug>.md. Usually a write-order issue.
 
 Exit 0 and no output when the file is out of scope or clean.
+
+Each test that finds something logs one fire line (check validate-brain-file, answer block or warn,
+detail "<test> x<count>: <file>"; core/scripts/checks/lib.py § Fire log) to the fires dir of the
+brain.config.json found from the file up (PM_BRAIN_CONFIG first). No config: no log; the result
+never changes.
 """
 import json, os, re, sys
 from pathlib import Path
@@ -413,24 +418,56 @@ def broken_links(lines, path):
 
 def check(path, root):
     """(blocking, warnings) for one file."""
+    b, w, _k = check_kinds(path, root)
+    return b, w
+
+
+def check_kinds(path, root):
+    """(blocking, warnings, fires) for one file; fires holds one (answer, kind, count) per test that
+    found something, for the fire log."""
     rel = Path(os.path.relpath(path, root))
     if not in_scope(rel):
-        return [], []
+        return [], [], []
     try:
         text = path.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeDecodeError) as e:
-        return [], [f"{rel.as_posix()}: could not read ({e})"]
+        return [], [f"{rel.as_posix()}: could not read ({e})"], [("warn", "unreadable", 1)]
     lines = clean_lines(text)
     name = rel.as_posix()
-    block = (header_problems(lines, rel, root) + provenance_problems(lines) + digest_problems(lines, rel)
-             + promise_problems(lines, rel) + spec_problems(path, rel, root)
-             + quote_problems(lines, path, rel, root))
-    warn = [f"broken link, {x}" for x in broken_links(lines, path)]
-    if rel.parts[0] == "decisions" and len(rel.parts) == 2 and not DECISION_NAME_RE.match(rel.name):
-        warn.append("file name should be YYYY-MM-DD-<slug>.md")
+    tests = (("header", header_problems(lines, rel, root)), ("source-tag", provenance_problems(lines)),
+             ("digest-source", digest_problems(lines, rel)), ("promise", promise_problems(lines, rel)),
+             ("spec-stress", spec_problems(path, rel, root)), ("quote", quote_problems(lines, path, rel, root)))
+    block = [x for _n, found in tests for x in found]
+    links = [f"broken link, {x}" for x in broken_links(lines, path)]
+    named = (["file name should be YYYY-MM-DD-<slug>.md"]
+             if rel.parts[0] == "decisions" and len(rel.parts) == 2 and not DECISION_NAME_RE.match(rel.name) else [])
+    warn = links + named
+    fires = ([("block", n, len(found)) for n, found in tests if found]
+             + [("warn", n, len(found)) for n, found in (("broken-link", links), ("decision-name", named)) if found])
     fmt = lambda items: [f"{name}: {x}" for x in items[:MAX_LINES]] + (
         [f"{name}: ...{len(items) - MAX_LINES} more"] if len(items) > MAX_LINES else [])
-    return fmt(block), fmt(warn)
+    return fmt(block), fmt(warn), fires
+
+
+def log_fires(path, root, fires):
+    """One fire line per test that found something (core/scripts/checks/lib.py § Fire log), to the
+    brain.config.json found from the file up; no config, no engine copy, or a failed write: nothing.
+    Never raises, prints nothing."""
+    if not fires:
+        return
+    try:
+        checks = Path(__file__).resolve().parents[2] / "core" / "scripts" / "checks"
+        if not (checks / "lib.py").is_file():
+            return
+        if str(checks) not in sys.path:
+            sys.path.append(str(checks))
+        import lib
+        name = Path(os.path.relpath(path, root)).as_posix()
+        lib.fire_lines([path], "validate_brain_file",
+                       [("validate-brain-file", a, f"{k} x{n}: {name}") for a, k, n in fires],
+                       cwd=False, pointer=False)
+    except Exception:  # noqa: BLE001  a failed log changes no answer
+        pass
 
 
 def main():
@@ -452,7 +489,8 @@ def main():
             p.relative_to(root)
         except ValueError:
             continue
-        b, w = check(p, root)
+        b, w, fires = check_kinds(p, root)
+        log_fires(p, root, fires)
         blocking += b
         warnings += w
     if blocking:

@@ -2,11 +2,13 @@
 
 core/mods/shared/checks.ts is the TS twin; core/scripts/checks/parity.py proves both give the same hits.
 Every value comes from the rows and brain.config.json; this file holds no pattern of its own.
+It also holds the one Python fire-log writer (§ Fire log), which ship.py, artifact_gate.py,
+answer_check.py, pull_check.py and .claude/hooks/validate_brain_file.py call.
 Python 3.9+, standard library only.
 """
 from __future__ import annotations
 
-import json, pathlib, re
+import datetime as _dt, json, os, pathlib, platform as _platform, re, sys
 
 PLACES = {"reply": {"block", "warn"}, "ask": {"warn"}, "ship": {"block", "warn", "report"},
           "send": {"block", "ask", "warn"}}
@@ -321,3 +323,138 @@ def receipt_for(receipts_dir, sha: str):
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) and data.get("sha") == sha else None
+
+
+# --- Fire log ------------------------------------------------------------------------------
+# One JSON line per check that fired, the core/mods/shared/fires.ts format, in
+# <fires dir>/<YYYY-MM>.jsonl (UTC month). Fires dir: config fires.dir (a relative one is read
+# from the brain root, `~/` from home), else <brain>/.pm-brain/mod-fires; no config, no log.
+
+CONFIG_NAME = "brain.config.json"
+FIRES_DEFAULT = ".pm-brain/mod-fires"  # inside the brain; .pm-brain/ is gitignored
+FIRE_ANSWERS = ("block", "ask", "warn", "allow")
+
+
+def home_folder() -> pathlib.Path:
+    """claude_config.home_folder(), the one home-folder rule (core/scripts/claude_config.py)."""
+    here = str(pathlib.Path(__file__).resolve().parent.parent)
+    if here not in sys.path:
+        sys.path.append(here)
+    import claude_config
+    return claude_config.home_folder()
+
+
+def expand_home(p) -> pathlib.Path:
+    p = str(p)
+    if p == "~" or p.startswith("~/") or p.startswith("~\\"):
+        return home_folder() / p[2:]
+    return pathlib.Path(p)
+
+
+def find_config(*starts, cwd: bool = True, pointer: bool = True):
+    """The brain.config.json for a file: PM_BRAIN_CONFIG, BRAIN_CONFIG, one in each start's folder
+    or above (a file starts at its folder), then the cwd's, then the make_config.py --register
+    pointer (core/mods/shared/brain-config.ts order). None when there is none."""
+    for var in ("PM_BRAIN_CONFIG", "BRAIN_CONFIG"):
+        v = os.environ.get(var)
+        if v and pathlib.Path(v).is_file():
+            return pathlib.Path(v).resolve()
+    dirs = []
+    for s in starts:
+        if s is None:
+            continue
+        s = pathlib.Path(s).resolve()
+        dirs.append(s if s.is_dir() else s.parent)
+    if cwd:
+        dirs.append(pathlib.Path.cwd())
+    for start in dirs:
+        for d in [start, *start.parents]:
+            if (d / CONFIG_NAME).is_file():
+                return (d / CONFIG_NAME).resolve()
+    if not pointer:
+        return None
+    here = str(pathlib.Path(__file__).resolve().parent.parent)
+    if here not in sys.path:
+        sys.path.append(here)
+    import claude_config
+    return claude_config.read_pointer()
+
+
+def brain_root_of(config_path, config: dict):
+    """The brain root a config names (brainRoot, read from the config's folder); None without a config."""
+    if config_path is None:
+        return None
+    root = expand_home(str(config.get("brainRoot") or "."))
+    return (root if root.is_absolute() else (pathlib.Path(config_path).parent / root)).resolve()
+
+
+def fires_dir(config: dict, brain) -> str:
+    """config fires.dir (a relative one read from the brain root), else <brain>/.pm-brain/mod-fires;
+    "" when there is no brain and no absolute dir (no fire log)."""
+    d = str((config.get("fires") or {}).get("dir") or "") if isinstance(config.get("fires"), dict) else ""
+    p = expand_home(d) if d else None
+    if p is not None and not p.is_absolute():
+        p = pathlib.Path(brain) / p if brain is not None else None
+    if p is None and brain is not None:
+        p = pathlib.Path(brain) / FIRES_DEFAULT
+    return str(p) if p is not None else ""
+
+
+def check_rule(config: dict, check: str):
+    """config checks.<id>.rule, the rule a fire line names (fires.ts checkRule); None when unset."""
+    c = ((config or {}).get("checks") or {}).get(check) if isinstance((config or {}).get("checks"), dict) else None
+    rule = c.get("rule") if isinstance(c, dict) else None
+    return rule.strip() if isinstance(rule, str) and rule.strip() else None
+
+
+def write_fire(folder, mod: str, check: str, answer: str, rule=None, detail: str = "") -> bool:
+    """Appends one fire line to <folder>/<YYYY-MM>.jsonl. True when written; never raises, prints nothing."""
+    try:
+        answer = fire_answer(answer)
+        if not folder or not mod or not check or answer not in FIRE_ANSWERS:
+            return False
+        now = _dt.datetime.now(_dt.timezone.utc)
+        d = expand_home(str(folder))
+        d.mkdir(exist_ok=True, parents=True)
+        plat = {"win32": "windows", "darwin": "darwin"}.get(sys.platform, sys.platform)
+        line = {"date": now.strftime("%Y-%m-%dT%H:%M:%S.") + f"{now.microsecond // 1000:03d}Z",
+                "machine": (os.environ.get("COMPUTERNAME") or os.environ.get("HOSTNAME") or _platform.node() or plat).strip(),
+                "platform": plat, "mod": mod, "check": check, "answer": answer}
+        if rule:
+            line["rule"] = rule
+        if detail:
+            line["detail"] = " ".join(str(detail).split())[:200]
+        with open(d / f"{now.strftime('%Y-%m')}.jsonl", "a", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(line, ensure_ascii=False) + "\n")
+        return True
+    except Exception:  # noqa: BLE001  a failed write changes no answer
+        return False
+
+
+def fires_for(*starts, cwd: bool = True, pointer: bool = True):
+    """(config, fires dir) for the brain that holds the starts; ({}, "") when none. Never raises."""
+    try:
+        cpath = find_config(*starts, cwd=cwd, pointer=pointer)
+        if cpath is None:
+            return {}, ""
+        config = json.loads(pathlib.Path(cpath).read_text("utf-8-sig"))
+        if not isinstance(config, dict):
+            return {}, ""
+        return config, fires_dir(config, brain_root_of(cpath, config))
+    except Exception:  # noqa: BLE001
+        return {}, ""
+
+
+def fire_lines(starts, mod: str, fires, cwd: bool = True, pointer: bool = True) -> int:
+    """Logs each (check, answer, detail) in fires for the brain the starts sit in, the rule from
+    config checks.<check>.rule. Returns the lines written; never raises, prints nothing."""
+    try:
+        fires = list(fires)
+        if not fires:
+            return 0
+        config, d = fires_for(*starts, cwd=cwd, pointer=pointer)
+        if not d:
+            return 0
+        return sum(write_fire(d, mod, c, a, check_rule(config, c), det) for c, a, det in fires)
+    except Exception:  # noqa: BLE001
+        return 0

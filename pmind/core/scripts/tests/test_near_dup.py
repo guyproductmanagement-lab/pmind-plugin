@@ -94,6 +94,13 @@ class NearDupTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(out[-1], "1 near-duplicate pairs")
 
+    def test_headings_and_date_lists_are_not_rules(self):
+        self.put("core/rules/a.md", "## Announcing a doc, project or proposal\n"
+                 "Recurred: 2026-10-15, 2026-10-28, 2026-11-01, 2026-11-08\n")
+        self.put("core/rules/b.md", "## Announcing a doc, project or proposal\n"
+                 "Recurred: 2026-10-15, 2026-10-28, 2026-11-01, 2026-11-11\n")
+        self.assertEqual(N.find_pairs(self.root), [])
+
     def test_usage_errors(self):
         self.assertEqual(self.run_main("--threshold", "2")[0], 2)
         with contextlib.redirect_stderr(io.StringIO()):

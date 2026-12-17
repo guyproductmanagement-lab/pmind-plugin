@@ -9,3 +9,4 @@ core/rules/local-folders.md: path: local/folders.md
 core/rules/no-company.md: path: local/folders.md
 .claude/skills/*/SKILL.md: path: core/skills/*/lessons.md # a skill's lessons file, made at its first lesson
 core/scripts/README.md: path: .pm-brain/install.json # written at deploy, so absent from the engine repo
+*: path: knowledge/org/scores.md  # generated: core/scripts/scores.py score writes it on its first run
