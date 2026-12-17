@@ -30,4 +30,4 @@ Input: a feature slug (`/hypothesize <slug>`, "risk scan <slug>"), a plan, a pas
 
 ## Learn and improve
 
-Lessons: the lessons file in this command's Skill rules row (COMPANY.md or PERSONAL.md § Skill rules), else `<brain>/.claude/commands/lessons/hypothesize.md`. Loop: [`core/skills/_learn.md`](../../core/skills/_learn.md).
+Lessons: the lessons file in this command's Skill rules row (COMPANY.md or PERSONAL.md § Skill rules), else `<brain>/.claude/commands/lessons/hypothesize.md`. Loop: [`core/skills/_learn.md`](../../core/skills/_learn.md); record the lessons read per its § Where a skill's files live.

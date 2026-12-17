@@ -73,7 +73,7 @@ Keys from the layers (docs/mods.md § brain.config.json has the first set):
                     COMPANY and PERSONAL § Check settings (Check | Setting | Value) add more:
                     checks.<id>.<camelCase(Setting)> = the backticked values of Value, a list
                     (person over company). Setting `Off` (`yes`) turns a context mod note off, no rule
-                    needed. Setting `Rule` is the one plain value: the home of a
+                    needed; `Mode` (`on`, `log` or `off`) is one plain value, no rule needed. Setting `Rule` is the one plain value: the home of a
                     check whose rule sits in an always-on file (AGENTS.md, CLAUDE.md, home-CLAUDE.md, the
                     rules index), where front matter would cost bytes in every session
                     or in an engine file; its § section is a heading, a markdown table
@@ -1124,11 +1124,18 @@ def agent_colors(agents: str) -> dict:
     return out
 
 
+# § Check settings Mode values: how a context mod prompt note runs (core/mods/context/hooks/register.ts
+# checkMode). One plain value, like Off; neither needs a rule.
+CHECK_MODES = ("on", "log", "off")
+NO_RULE_SETTINGS = {"off", "mode"}
+
+
 def check_settings(brain: Path, bodies: list[tuple[str, str]], checks: dict, problem) -> dict:
     """§ Check settings rows merged into checks: {id: {setting: [values]}}, later bodies win.
 
     Setting `Rule` takes one `<file> § <section>` value; the file and heading must exist and the
-    id must not have a front matter rule too. Any other setting needs the id to have a rule."""
+    id must not have a front matter rule too. `Off` (`yes`) and `Mode` (`on`, `log` or `off`) are one
+    plain value each and need no rule. Any other setting needs the id to have a rule."""
     out = {cid: dict(v) for cid, v in checks.items()}
     for file, body in bodies:
         for row in table(body):
@@ -1150,10 +1157,16 @@ def check_settings(brain: Path, bodies: list[tuple[str, str]], checks: dict, pro
                 elif section and not section_found(target, read(target), section):
                     problem(f"check {cid}: {rel} has no heading '{section}'")
                 out.setdefault(cid, {})["rule"] = rule
+            elif key == "mode":
+                mode = vals[0].strip().lower()
+                if mode not in CHECK_MODES:
+                    problem(f"check {cid}: {file} § Check settings Mode is {vals[0]!r}; use one of {', '.join(CHECK_MODES)}")
+                    continue
+                out.setdefault(cid, {})["mode"] = mode
             else:
                 out.setdefault(cid, {})[key] = yes(vals[0], False) if key == "off" else vals
     for cid, v in out.items():
-        if "rule" not in v and set(v) != {"off"}:
+        if "rule" not in v and not set(v) <= NO_RULE_SETTINGS:
             problem(f"check {cid} has settings in § Check settings but no rule: list it in a rules file's checks: front matter")
     return dict(sorted(out.items()))
 

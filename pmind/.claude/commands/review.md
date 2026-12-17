@@ -37,4 +37,4 @@ Input: none, one check (`/review hypotheses`), or a decision in flight (`/review
 
 ## Learn and improve
 
-Lessons: the lessons file in this command's Skill rules row (COMPANY.md or PERSONAL.md § Skill rules), else `<brain>/.claude/commands/lessons/review.md`. Loop: [`core/skills/_learn.md`](../../core/skills/_learn.md).
+Lessons: the lessons file in this command's Skill rules row (COMPANY.md or PERSONAL.md § Skill rules), else `<brain>/.claude/commands/lessons/review.md`. Loop: [`core/skills/_learn.md`](../../core/skills/_learn.md); record the lessons read per its § Where a skill's files live.

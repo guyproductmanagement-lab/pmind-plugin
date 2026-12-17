@@ -129,19 +129,35 @@ class ScoresTest(unittest.TestCase):
 
     def test_check_verdicts(self):
         self.put(".pm-brain/mod-fires/2026-10.jsonl", fire("2026-10-01", "old-one") + "\n")
-        self.put(".pm-brain/mod-fires/2026-12.jsonl", fire("2026-12-15", "em-dash") + "\n")
+        runs = [fire(f"2026-11-{d:02d}", "ship-run", answer="allow") for d in range(1, 11)]
+        self.put(".pm-brain/mod-fires/2026-12.jsonl", "\n".join([fire("2026-12-15", "em-dash")] + runs) + "\n")
         res = self.score()
         self.assertEqual(self.find(res, "Pattern checks", "em-dash")["verdict"], "healthy")
         self.assertIn("reply", self.find(res, "Pattern checks", "em-dash")["item"])
         self.assertEqual(self.find(res, "Pattern checks", "old-one")["verdict"], "stale")
         self.assertEqual(self.find(res, "Pattern checks", "never-words")["verdict"], "unused")
         self.assertEqual(self.find(res, "Pattern checks", "slack-send")["verdict"], "not measured (tier not running)")
+        self.assertFalse([i for i in res["sections"]["Pattern checks"] if "ship-run" in i["item"]])
+
+    def test_ship_only_check_is_unused_only_after_enough_ship_runs(self):
+        self.put(".pm-brain/mod-fires/2026-10.jsonl", fire("2026-10-01", "old-one") + "\n")
+        verdict = lambda: self.find(self.score(), "Pattern checks", "never-words")["verdict"]
+        self.assertEqual(verdict(), "not measured (no ship-run lines: ship.py runs not counted yet)")
+        runs = [fire(f"2026-12-{d:02d}", "ship-run", answer="allow") for d in range(1, 4)]
+        self.put(".pm-brain/mod-fires/2026-12.jsonl", "\n".join(runs) + "\n")
+        self.assertEqual(verdict(), "not measured (3 ship runs, fewer than 10)")
+        runs = [fire(f"2026-12-{d:02d}", "ship-run", answer="allow") for d in range(1, 11)]
+        self.put(".pm-brain/mod-fires/2026-12.jsonl", "\n".join(runs) + "\n")
+        self.assertEqual(verdict(), "unused")
+        self.put(".pm-brain/mod-fires/2026-12.jsonl", "\n".join(runs + [fire("2026-12-12", "never-words")]) + "\n")
+        self.assertEqual(verdict(), "healthy")
 
     def test_short_fire_log_is_not_measured_and_no_settings_is_unknown(self):
         self.put(".pm-brain/mod-fires/2026-12.jsonl", fire("2026-12-10", "em-dash") + "\n")
         (self.cdir / "settings.json").unlink()
         res = self.score()
-        self.assertEqual(self.find(res, "Pattern checks", "never-words")["verdict"], "not measured (fire log covers 7 days)")
+        self.assertEqual(self.find(res, "Pattern checks", "never-words")["verdict"],
+                         "not measured (no ship-run lines: ship.py runs not counted yet)")
         self.assertTrue(self.find(res, "Pattern checks", "slack-send")["verdict"].startswith("not measured (mod state unknown"))
         self.assertFalse([i for s in S.SECTIONS for i in res["sections"][s] if "dead" in i["verdict"]])
 
@@ -151,7 +167,7 @@ class ScoresTest(unittest.TestCase):
         self.put("personal/rules/a.md", "---\nloads_on: drafts/**\n---\n# A\n\n## M/one\n\nRecurred: 2026-11-01, 2026-11-05\n\n### Sub\n\nRecurred: 2026-11-09\n")
         self.put("personal/rules/b.md", "---\nloads_on: knowledge/**\n---\n# B\n")
         self.put("personal/rules/c.md", "---\nloads_on: index\n---\n# C\n")
-        self.put("core/rules/d.md", "---\nloads_on: decisions/**\n---\n# D\n\n## M/two\n\nRecurred: 2026-12-01\nRecurred: 2026-12-02\n")
+        self.put("core/rules/d.md", "---\nloads_on: decisions/**\n---\n# D\n\n## M/two\n\nRecurred: 2026-12-01\nRecurred: 2026-12-02 (pick 3 of the 2026-12-17 run; first seen (2026-10-01))\n")
         self.put("personal/rules/archive/e.md", "---\nloads_on: x/**\n---\n")
 
     def test_rule_file_verdicts(self):
@@ -246,7 +262,7 @@ class ScoresTest(unittest.TestCase):
         code, out = self.run_main("score")
         self.assertEqual(code, 0)
         after = self.snapshot()
-        self.assertEqual(set(after) - set(before), {"brain/knowledge/org/scores.md"})
+        self.assertEqual(set(after) - set(before), {"brain/knowledge/org/scores.md", "brain/" + S.HISTORY_REL})
         self.assertEqual({k for k in before if before[k] != after.get(k)}, set())
         text = (self.root / S.SCORES_REL).read_text("utf-8")
         self.assertIn("Generated 2026-12-17 by `core/scripts/scores.py score`. Do not edit by hand", text)
@@ -267,20 +283,381 @@ class ScoresTest(unittest.TestCase):
         code, out = self.run_main("prune")
         self.assertEqual(code, 0, out)
         after = self.snapshot()
-        self.assertEqual(set(after) - set(before), {"brain/knowledge/org/scores.md", "brain/drafts/2026-12-17-prune.md"})
+        self.assertEqual(set(after) - set(before), {"brain/knowledge/org/scores.md", "brain/drafts/2026-12-17-prune.md",
+                                                    "brain/" + S.HISTORY_REL})
         self.assertEqual({k for k in before if before[k] != after.get(k)}, set())
         text = (self.root / "drafts/2026-12-17-prune.md").read_text("utf-8")
         items = [l for l in text.split("\n") if l[:1].isdigit()]
         kinds = [l.split(". ", 1)[1].split(":")[0] for l in items]
-        order = ["harmful", "stale", "unused", "near-duplicate", "dead cite", "promote"]
+        order = ["harmful", "stale", "unused", "near-duplicate", "lesson merge", "dead cite", "promote"]
         self.assertEqual(kinds, sorted(kinds, key=order.index), kinds)
-        for k in order:
+        for k in [k for k in order if k != "lesson merge"]:
             self.assertIn(k, kinds)
         self.assertTrue(all(l.count(" | ") == 2 for l in items), items)
         self.assertIn("merge into core/rules/g.md; personal/rules/f.md points to it", text)
         self.assertIn("nowhere/missing.md | fix cite", text)
         self.assertIn("promote into step 1 Route", text)
         self.assertTrue(text.rstrip().endswith(S.ENDING))
+
+    # ---------- the trend file ----------
+
+    def history_rows(self):
+        text = (self.root / S.HISTORY_REL).read_text("utf-8")
+        return [l for l in text.split("\n") if l.startswith("| 2")]
+
+    def test_score_writes_one_trend_row_per_day(self):
+        self.put("personal/lessons/save.md", LESSONS)
+        self.put("personal/rules/r.md", "# R\n\n## Item\n\nRecurred: 2026-11-30, 2026-12-02, 2026-12-09\n")
+        self.put("personal/stress/runs.md", "# Runs\n\n"
+                 "2026-12-02 | essay | a | sha256 abc | holes open 3 | kept\n"
+                 "2026-12-05 | essay | b | sha256 abd | pass | fixed\n"
+                 "2026-11-28 | essay | c | sha256 abe | holes open 9 | kept\n"
+                 "2026-12-06 | applied | personal/lessons/save.md:9\n")
+        self.put(".pm-brain/mod-fires/2026-12.jsonl", "\n".join([fire("2026-12-03", "em-dash"), fire("2026-12-16", "em-dash", answer="block"),
+                                                                 fire("2026-12-20", "em-dash")]) + "\n")
+        self.put(".pm-brain/mod-fires/2026-11.jsonl", fire("2026-11-20", "em-dash") + "\n")
+        self.assertEqual(self.run_main("score")[0], 0)
+        rows = self.history_rows()
+        self.assertEqual(len(rows), 1)
+        cells = [c.strip() for c in rows[0].strip("|").split("|")]
+        got = dict(zip(S.HISTORY_COLS, cells))
+        self.assertEqual(got["Date"], "2026-12-17")
+        res = self.score()
+        for v, col in zip(S.VERDICTS, S.HISTORY_COLS[1:8]):
+            self.assertEqual(got[col], str(res["counts"][v]))
+        self.assertEqual((got["Lessons"], got["In skill"]), ("5", "1"))
+        self.assertEqual((got["Recurred"], got["Stress runs"], got["Holes"], got["Fire lines"]), ("2", "2", "3", "2"))
+        self.put("personal/stress/runs.md", "# Runs\n")
+        self.assertEqual(self.run_main("score")[0], 0)
+        rows = self.history_rows()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(dict(zip(S.HISTORY_COLS, [c.strip() for c in rows[0].strip("|").split("|")]))["Stress runs"], "0")
+        code, _ = self.run_main("score", "--today", "2026-12-18")
+        self.assertEqual([r.split("|")[1].strip() for r in self.history_rows()], ["2026-12-17", "2026-12-18"])
+        with contextlib.redirect_stdout(io.StringIO()):
+            S.main(["score", "--brain", str(self.root), "--claude-dir", str(self.cdir), "--today", "2026-12-19",
+                    "--out", str(self.tmp / "elsewhere.md")])
+        self.assertEqual(len(self.history_rows()), 2)
+
+    def test_context_code_rows_count_their_fires_and_rule_items_count_fires_naming_them(self):
+        rule = "personal/rules/k.md § M/often"
+        code = {"id": "reply-length", "tiers": {"reply": "warn"}, "match": "code", "in": "core/mods/context",
+                "message": "m", "source": "test", "rule": rule}
+        rows = json.loads((self.root / "checks.json").read_text("utf-8"))["checks"] + [code]
+        self.put("checks.json", json.dumps({"checks": rows}))
+        self.put("personal/rules/k.md", "# K\n\n## M/often\n\nRecurred: 2026-12-01, 2026-12-10, 2026-12-16\n")
+        lines = [json.loads(fire(f"2026-12-{d:02d}", "reply-length", mod="context", answer="allow")) | {"rule": rule}
+                 for d in (11, 12)]
+        self.put(".pm-brain/mod-fires/2026-12.jsonl", "\n".join(json.dumps(x) for x in lines)
+                 + "\n" + fire("2026-10-01", "loader", mod="context", answer="allow") + "\n")
+        res = self.score()
+        check = self.find(res, "Pattern checks", "reply-length")
+        self.assertEqual(check["uses"], "2 (allow 2)")                    # context fires count; reply-check is off
+        self.assertNotEqual(check["verdict"], "not measured (tier not running)")
+        often = self.find(res, "Rule items", rule)
+        self.assertEqual(often["uses"], "3 corrections, 2 fires")
+        self.assertIn("2 check fires name it", often["why"])
+        self.assertEqual(often["verdict"], "keeps breaking")
+
+    def test_rule_item_with_three_recent_dates_keeps_breaking_and_leads_the_prune_list(self):
+        self.put("personal/lessons/save.md", LESSONS)
+        self.put("personal/rules/k.md", "# K\n\n## M/often\n\nRecurred: 2026-10-01, 2026-12-01, 2026-12-10 "
+                 "(applied 2026-12-17, x pick 1, first seen 2026-11-20), 2026-12-16\n\n## M/old\n\n"
+                 "Recurred: 2026-09-01, 2026-09-02, 2026-09-03, 2026-11-17\n\n## M/two\n\nRecurred: 2026-12-10, 2026-12-11\n")
+        res = self.score()
+        often = self.find(res, "Rule items", "personal/rules/k.md § M/often")
+        self.assertEqual(often["verdict"], "keeps breaking")
+        self.assertIn("2026-12-01, 2026-12-10, 2026-12-16", often["why"])
+        self.assertNotIn("2026-11-20", often["why"])          # a date in a note is not a recurrence
+        self.assertEqual(self.find(res, "Rule items", "personal/rules/k.md § M/old")["verdict"], "not measured (corrections, not uses)")
+        self.assertEqual(self.find(res, "Rule items", "personal/rules/k.md § M/two")["verdict"], "not measured (corrections, not uses)")
+        self.assertEqual(res["counts"]["keeps breaking"], 1)
+        self.run_main("prune")
+        text = (self.root / "drafts" / f"{TODAY}-prune.md").read_text("utf-8")
+        first = next(l for l in text.split("\n") if l.startswith("1. "))
+        self.assertTrue(first.startswith("1. keeps breaking: Rule items: personal/rules/k.md § M/often"), first)
+        self.assertIn("2026-12-01, 2026-12-10, 2026-12-16", first)
+        self.assertTrue(first.endswith("| needs a check or a sharper rule"), first)
+        self.assertIn("Keeps breaking 1", (self.root / S.SCORES_REL).read_text("utf-8"))
+
+    def test_history_counts_correction_fires_of_the_week_and_keeps_old_rows(self):
+        self.put(S.HISTORY_REL, "# Scores history\n\n| Date | Harmful | Stale | Unused | Promote | Healthy | Not measured | Lessons | "
+                 "In skill | Recurred | Stress runs | Holes | Fire lines |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n"
+                 "| 2026-12-06 | 0 | 0 | 0 | 0 | 21 | 129 | 21 | 2 | 0 | 0 | 0 | 16 |\n")
+        self.put(".pm-brain/mod-fires/2026-12.jsonl", "\n".join([
+            fire("2026-12-17", "correction", "context", "allow", "no, the other one"),
+            fire("2026-12-11", "correction", "context", "allow", "too long"),
+            fire("2026-12-12", "correction", "context", "warn"),
+            fire("2026-12-10", "correction", "context", "allow", "a week and a day ago"),
+            fire("2026-12-15", "fan-out", "context", "allow"),
+            fire("2026-12-15", "correction", "reply-check", "warn")]) + "\n")
+        self.assertEqual(self.run_main("score")[0], 0)
+        text = (self.root / S.HISTORY_REL).read_text("utf-8")
+        self.assertIn("| " + " | ".join(S.HISTORY_COLS) + " |", text)
+        rows = {r.split("|")[1].strip(): dict(zip(S.HISTORY_COLS, [c.strip() for c in r.strip("|").split("|")]))
+                for r in self.history_rows()}
+        self.assertEqual(rows[TODAY]["Corrections"], "3")
+        old = rows["2026-12-06"]
+        self.assertEqual((old["Keeps breaking"], old["Harmful"], old["Healthy"], old["Fire lines"], old["Corrections"]),
+                         ("", "0", "21", "16", ""))
+        self.assertTrue(all(r.count("|") == len(S.HISTORY_COLS) + 1 for r in self.history_rows()))
+
+    def test_history_backfill_from_git(self):
+        import subprocess
+        if shutil.which("git") is None:
+            self.skipTest("no git")
+        git = lambda *a, **kw: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=str(self.root),
+                                              capture_output=True, text=True, env={**__import__("os").environ, **kw})
+        git("init", "-q")
+        self.put("personal/lessons/save.md", "# L\n\n2026-11-02 | 1 | a | rule one | count 1\n")
+        git("add", "-A")
+        git("commit", "-q", "-m", "one", GIT_AUTHOR_DATE="2026-11-03T10:00:00", GIT_COMMITTER_DATE="2026-11-03T10:00:00")
+        self.put("personal/lessons/save.md", "# L\n\n2026-11-02 | 1 | a | rule one | count 1\n"
+                 "2026-11-10 | 1 | b | rule two | count 1 in skill\n")
+        git("add", "-A")
+        git("commit", "-q", "-m", "two", GIT_AUTHOR_DATE="2026-11-12T10:00:00", GIT_COMMITTER_DATE="2026-11-12T10:00:00")
+        code, out = self.run_main("history", "--backfill", "--since", "2026-11-01", "--brain", str(self.root),
+                                  "--claude-dir", str(self.cdir), "--today", "2026-11-20", "--scratch", str(self.tmp / "s"))
+        self.assertEqual(code, 0, out)
+        self.assertIn("2026-11-01: no commit before it", out)
+        rows = {r.split("|")[1].strip(): [c.strip() for c in r.strip("|").split("|")] for r in self.history_rows()}
+        self.assertEqual(sorted(rows), ["2026-11-08", "2026-11-15"])
+        self.assertEqual(rows["2026-11-08"][8:10], ["1", "0"])
+        self.assertEqual(rows["2026-11-15"][8:10], ["2", "1"])
+
+    # ---------- lesson merges and dead lesson cites ----------
+
+    def test_prune_merges_lessons_in_one_file_and_across_files_and_flags_dead_cites(self):
+        self.put("personal/lessons/save.md", "# Lessons: save\n\ndate | step | what | rule | count\n"
+                 "2026-11-19 | 1 Route | two asks left | park leftover asks on the owner in waiting-on-me, add the done-log row | count 1\n"
+                 "2026-11-19 | Save point | one call left | park the leftover call in waiting-on-me, outcome in the knowledge file | count 2\n"
+                 "2026-11-26 | Save point | ticket pending | pending yes parks as one waiting-on-me line naming the ticket | count 1 helpful 1 harmful 0 last 2026-12-01\n"
+                 "2026-11-25 | 1 Route | a lookup | a request list goes to its own file with an INDEX line | count 1\n")
+        self.put("personal/PERSONAL.md", PERSONAL.format(stale="").replace(
+            "| <skill> |", "| deck | none | none | | | `personal/lessons/deck.md` |\n| <skill> |"))
+        self.put("personal/lessons/deck.md", "# Lessons: deck\n\n"
+                 "2026-12-01 | 2 Build | copied slides | copy the last deck of the same kind slide for slide always | count 1\n"
+                 "2026-12-02 | 2 Build | copied slides again | always copy the last deck of the same kind, slide for slide | count 1\n"
+                 "2026-12-03 | 3 Fill | see `personal/gone.md` and keep.md | fill from tickets | count 1\n")
+        self.put("knowledge/org/waiting-on-owner.md", "# Waiting\n")
+        self.put("archive/old.md", "the list lived in waiting-on-me.md once; who-asked-for is a phrase\n")
+        self.put("personal/keep.md", "x\n")
+        code, out = self.run_main("prune")
+        self.assertEqual(code, 0, out)
+        text = (self.root / "drafts/2026-12-17-prune.md").read_text("utf-8")
+        merges = [l for l in text.split("\n") if ". lesson merge: " in l]
+        self.assertEqual(len(merges), 2, text)
+        save = next(l for l in merges if "save.md" in l)
+        self.assertIn("one rule in 3 lessons", save)
+        self.assertIn("keep personal/lessons/save.md:5 as count 4 helpful 1 harmful 0; archive personal/lessons/save.md:6, "
+                      "personal/lessons/save.md:4 verbatim", save)
+        self.assertNotIn("save.md:7", save)
+        deck = next(l for l in merges if "deck.md" in l)
+        self.assertIn("keep personal/lessons/deck.md:4 as count 2", deck)
+        self.assertIn("dead cite: personal/lessons/save.md:4 | lesson names waiting-on-me, no such file now; nearest "
+                      "knowledge/org/waiting-on-owner.md | repoint to knowledge/org/waiting-on-owner.md", text)
+        self.assertIn("dead cite: personal/lessons/deck.md:5 | lesson names personal/gone.md", text)
+        self.assertNotIn("keep.md, no such", text)
+        self.assertNotIn("who-asked-for", text)
+        self.assertNotIn("done-log", text.split("lesson merge")[0])
+
+    # ---------- bump and applied ----------
+
+    def lesson_lines(self):
+        return (self.root / "personal/lessons/save.md").read_bytes().decode("utf-8").splitlines()
+
+    def key(self, n):
+        return f"personal/lessons/save.md#{S.lesson_key(self.lesson_lines()[n - 1])}"
+
+    def test_refs_are_stable_keys_and_survive_lines_moving(self):
+        self.put("personal/lessons/save.md", LESSONS)
+        lines = self.lesson_lines()
+        n = next(i for i, l in enumerate(lines, 1) if l.startswith("2026-12-05"))
+        ref = self.key(n)
+        # a file:line ref is stored as its key
+        self.assertEqual(self.run_main("applied", "save", f"personal/lessons/save.md:{n}", "--session", "k",
+                                       "--brain", str(self.root), "--today", TODAY)[0], 0)
+        self.assertIn(f"| applied | {ref} | session k", (self.root / "personal/lessons/save-runs.md").read_text("utf-8"))
+        # a merge or archive above it shifts the line; the key still finds it, and bump --run bumps the right lesson
+        lines.insert(8, "2026-12-09 | 1 Route | added later | a new rule | count 1")
+        del lines[9]                                                  # the 2026-12-01 line archived
+        self.put("personal/lessons/save.md", "\n".join(lines) + "\n")
+        self.assertEqual(self.run_main("bump", "helpful", "--run", "save", "--brain", str(self.root), "--today", TODAY)[0], 0)
+        moved = next(l for l in self.lesson_lines() if l.startswith("2026-12-05"))
+        self.assertTrue(moved.endswith("count 2 helpful 3 harmful 0 last 2026-12-17"), moved)
+        self.assertTrue(next(l for l in self.lesson_lines() if l.startswith("2026-12-09")).endswith("count 1"))
+        # counts and last do not change the key; a rule edit does, and the old key fails rather than bump a neighbour
+        self.assertEqual(self.key(self.lesson_lines().index(moved) + 1), ref)
+        self.put("personal/lessons/save.md", "\n".join(self.lesson_lines()).replace("ready rule", "ready rule, sharper") + "\n")
+        before = self.lesson_lines()
+        self.assertEqual(self.run_main("bump", ref, "helpful", "--brain", str(self.root))[0], 2)
+        self.assertEqual(self.lesson_lines(), before)
+
+    def test_every_command_lessons_line_reaches_the_applied_step(self):
+        """Commands read their lessons in their own steps; their Lessons line must link the _learn.md section that
+        runs `scores.py applied` (core/skills/_tests/test_skill.py check 11 holds the skills to the same)."""
+        repo = HERE.parents[2]
+        learn = (repo / "core/skills/_learn.md").read_text(encoding="utf-8")
+        self.assertIn("scores.py applied <skill> --all-active", learn.split("## Where a skill's files live", 1)[1].split("\n## ", 1)[0])
+        cmds = [f for f in sorted((repo / ".claude/commands").glob("*.md")) if f.name != "INDEX.md"]
+        self.assertTrue(cmds)
+        for f in cmds:
+            line = next((l for l in f.read_text(encoding="utf-8").splitlines() if l.startswith("Lessons:")), "")
+            self.assertIn("(../../core/skills/_learn.md)", line, f.name)
+            self.assertIn("§ Where a skill's files live", line, f.name)
+
+    def test_bump_last_never_moves_back(self):
+        self.put("personal/lessons/save.md", LESSONS)
+        b = S.Brain(self.root, S.dt.date.fromisoformat(TODAY), 3, self.cdir)
+        n = next(i for i, l in enumerate(self.lesson_lines(), 1) if l.startswith("2026-12-05"))
+        S.bump(b, [self.key(n)], "helpful", S.dt.date(2026, 12, 11))     # a session older than last 2026-12-16
+        self.assertTrue(self.lesson_lines()[n - 1].endswith("helpful 3 harmful 0 last 2026-12-16"))
+        n = next(i for i, l in enumerate(self.lesson_lines(), 1) if l.startswith("2026-12-01"))
+        S.bump(b, [self.key(n)], "helpful", S.dt.date(2026, 12, 11))     # no last yet: the session's date
+        self.assertTrue(self.lesson_lines()[n - 1].endswith("last 2026-12-11"))
+
+    def test_helpful_three_promotes_a_count_one_lesson(self):
+        self.put("personal/lessons/save.md", "# Lessons: save\n\n"
+                 "2026-12-10 | 1 Route | kept often | kept rule | count 1 helpful 3 harmful 0 last 2026-12-16\n"
+                 "2026-12-10 | 1 Route | kept but hurt once | hurt rule | count 1 helpful 3 harmful 1 last 2026-12-16\n"
+                 "2026-12-10 | 1 Route | kept twice | twice rule | count 1 helpful 2 harmful 0 last 2026-12-16\n")
+        rows = {i["item"].split(" ", 1)[1]: i for i in self.score()["sections"]["Lessons"]}
+        self.assertEqual(rows["kept rule"]["verdict"], "promote")
+        self.assertEqual(rows["hurt rule"]["verdict"], "healthy")
+        self.assertEqual(rows["twice rule"]["verdict"], "healthy")
+
+    def test_bump_adds_fields_to_a_count_only_line_and_changes_nothing_else(self):
+        self.put("personal/lessons/save.md", LESSONS)
+        before = self.lesson_lines()
+        n = before.index("2026-12-01 | 1 Route | old style seen twice | old rule twice | count 2") + 1
+        code, out = self.run_main("bump", f"personal/lessons/save.md:{n}", "helpful", "--brain", str(self.root),
+                                  "--today", TODAY)
+        self.assertEqual(code, 0, out)
+        after = self.lesson_lines()
+        self.assertEqual(after[n - 1], "2026-12-01 | 1 Route | old style seen twice | old rule twice | "
+                                       "count 2 helpful 1 harmful 0 last 2026-12-17")
+        self.assertEqual([l for i, l in enumerate(after) if i != n - 1], [l for i, l in enumerate(before) if i != n - 1])
+
+    def test_bump_raises_existing_fields_in_place(self):
+        self.put("personal/lessons/save.md", LESSONS)
+        lines = self.lesson_lines()
+        n = next(i for i, l in enumerate(lines, 1) if l.startswith("2026-12-03"))
+        self.run_main("bump", f"personal/lessons/save.md:{n}", "harmful", "--brain", str(self.root), "--today", TODAY)
+        self.assertEqual(self.lesson_lines()[n - 1], "2026-12-03 | 3 Commit | new style good | promoted rule | "
+                                                     "count 3 helpful 3 harmful 1 last 2026-12-17 in skill")
+
+    def test_bump_keeps_trailing_notes_and_crlf(self):
+        self.put("personal/lessons/save.md", "")
+        (self.root / "personal/lessons/save.md").write_bytes(
+            b"# L\r\n2026-11-12 | 1 | x | y | count 1; moved to step 3\r\n")
+        self.run_main("bump", "personal/lessons/save.md:2", "helpful", "--brain", str(self.root), "--today", TODAY)
+        self.assertEqual((self.root / "personal/lessons/save.md").read_bytes(),
+                         b"# L\r\n2026-11-12 | 1 | x | y | count 1 helpful 1 harmful 0 last 2026-12-17; moved to step 3\r\n")
+
+    def test_bump_refuses_a_non_lesson_line_and_writes_nothing(self):
+        self.put("personal/lessons/save.md", LESSONS)
+        before = self.lesson_lines()
+        good = next(i for i, l in enumerate(before, 1) if l.startswith("2026-12-01"))
+        broken = next(i for i, l in enumerate(before, 1) if l.startswith("2026-12-04"))
+        for refs in ([f"personal/lessons/save.md:{good}", "personal/lessons/save.md:1"],
+                     [f"personal/lessons/save.md:{good}", f"personal/lessons/save.md:{broken}"],
+                     ["personal/lessons/save.md:999"], ["nofile.md:3"], ["no-line-number"]):
+            code, _ = self.run_main("bump", *refs, "helpful", "--brain", str(self.root))
+            self.assertEqual(code, 2, refs)
+        self.assertEqual(self.lesson_lines(), before)
+
+    def test_applied_logs_the_run_and_bump_run_uses_it(self):
+        self.put("personal/lessons/save.md", LESSONS)
+        lines = self.lesson_lines()
+        a = next(i for i, l in enumerate(lines, 1) if l.startswith("2026-12-01"))
+        c = next(i for i, l in enumerate(lines, 1) if l.startswith("2026-12-05"))
+        code, out = self.run_main("applied", "save", f"personal/lessons/save.md:{a}", f"personal/lessons/save.md:{c}",
+                                  "--session", "s-1", "--brain", str(self.root), "--today", TODAY)
+        self.assertEqual(code, 0, out)
+        log = (self.root / "personal/lessons/save-runs.md").read_text("utf-8")
+        self.assertTrue(log.endswith(f"2026-12-17 | applied | {self.key(a)}, {self.key(c)} | session s-1 skill save\n"), log)
+        code, out = self.run_main("bump", "harmful", "--run", "save", "--brain", str(self.root), "--today", TODAY)
+        self.assertEqual(code, 0, out)
+        after = self.lesson_lines()
+        self.assertTrue(after[a - 1].endswith("count 2 helpful 0 harmful 1 last 2026-12-17"))
+        self.assertTrue(after[c - 1].endswith("count 2 helpful 2 harmful 1 last 2026-12-17"))
+        # the stress run log row: applied lines go to its Run log cell and are not read as stress runs
+        self.put("personal/stress/runs.md", "# Runs\n")
+        self.put("personal/lessons/stress.md", LESSONS)
+        self.assertEqual(self.run_main("applied", "stress", f"personal/lessons/save.md:{a}", "--brain", str(self.root))[0], 0)
+        self.assertIn("| applied | ", (self.root / "personal/stress/runs.md").read_text("utf-8"))
+        self.assertEqual(self.find(self.score(), "Stress checks", "personal/stress/checks/essay.md")["uses"], "0 runs")
+        self.assertEqual(self.run_main("applied", "nosuchskill", f"personal/lessons/save.md:{a}", "--brain", str(self.root))[0], 2)
+
+    def test_applied_all_active_records_every_lesson_not_harmful_once_per_session(self):
+        self.put("personal/lessons/save.md", LESSONS)
+        lines = self.lesson_lines()
+        at = lambda d: next(i for i, l in enumerate(lines, 1) if l.startswith(d))
+        code, out = self.run_main("applied", "save", "--all-active", "--session", "abc", "--brain", str(self.root),
+                                  "--today", TODAY)
+        self.assertEqual(code, 0, out)
+        log = (self.root / "personal/lessons/save-runs.md").read_text("utf-8")
+        want = ", ".join(self.key(at(d)) for d in ("2026-12-01", "2026-12-03", "2026-08-01", "2026-12-05"))
+        self.assertIn(f"2026-12-17 | applied | {want} | session abc skill save\n", log)
+        self.assertNotIn(self.key(at("2026-12-02")), log)       # harmful 2 over helpful 1: not applied
+        self.assertNotIn(S.lesson_key("2026-01-01 | 1 | inside a comment | not a lesson | count 9"), log)   # commented out
+        # a second run in the same session adds nothing; a new session adds its own line
+        self.run_main("applied", "save", "--all-active", "--session", "abc", "--brain", str(self.root), "--today", TODAY)
+        self.assertEqual((self.root / "personal/lessons/save-runs.md").read_text("utf-8"), log)
+        self.run_main("applied", "save", "--all-active", "--session", "def", "--brain", str(self.root), "--today", TODAY)
+        self.assertEqual((self.root / "personal/lessons/save-runs.md").read_text("utf-8").count("| applied |"), 2)
+        recs, counted = S.applied_records(S.Brain(self.root, S.dt.date.fromisoformat(TODAY), 3, self.cdir))
+        self.assertEqual([r["session"] for r in recs], ["abc", "def"])
+        self.assertEqual(counted, set())
+        # bump --run still reads the last line's refs
+        self.assertEqual(self.run_main("bump", "helpful", "--run", "save", "--brain", str(self.root), "--today", TODAY)[0], 0)
+        self.assertIn("helpful 1", self.lesson_lines()[at("2026-08-01") - 1])
+        # no lessons file: nothing written, exit 0; neither refs nor --all-active: exit 2
+        self.put("core/skills/deck/SKILL.md", "---\nname: deck\n---\n")
+        self.assertEqual(self.run_main("applied", "deck", "--all-active", "--brain", str(self.root))[0], 0)
+        self.assertFalse((self.root / "core/skills/deck/runs.md").exists())
+        self.assertEqual(self.run_main("applied", "save", "--brain", str(self.root))[0], 2)
+
+    def test_applied_session_comes_from_claude_code_env_else_the_date(self):
+        import os
+        from unittest import mock
+        b = S.Brain(self.root, S.dt.date.fromisoformat(TODAY), 3, self.cdir)
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "5d6c-uuid", "CLAUDE_SESSION_ID": "other"}):
+            self.assertEqual(S.session_id(None, b.today), "5d6c-uuid")
+            self.assertEqual(S.session_id("given", b.today), "given")
+        with mock.patch.dict(os.environ, {"CLAUDE_SESSION_ID": "other"}):
+            os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
+            self.assertEqual(S.session_id(None, b.today), "other")
+        with mock.patch.dict(os.environ, {}):
+            os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
+            os.environ.pop("CLAUDE_SESSION_ID", None)
+            self.assertEqual(S.session_id(None, b.today), TODAY)
+
+    def test_counted_lines_are_read_and_not_scored_as_runs(self):
+        self.put("personal/lessons/save.md", LESSONS)
+        self.put("personal/stress/runs.md", "# Runs\n2026-12-17 | applied | personal/lessons/save.md:9 | session x skill stress\n"
+                                            "2026-12-17 | counted | personal/lessons/save.md:9 helpful | session x\n")
+        b = S.Brain(self.root, S.dt.date.fromisoformat(TODAY), 3, self.cdir)
+        recs, counted = S.applied_records(b)
+        self.assertEqual(counted, {("x", self.key(9))})       # an older file:line ref is read as its key
+        self.assertEqual(recs[0]["skill"], "stress")
+        self.assertEqual(self.find(self.score(), "Stress checks", "personal/stress/checks/essay.md")["uses"], "0 runs")
+        self.assertEqual(self.score()["trend"]["stress_runs"], 0)
+
+    def test_prune_stamps_its_own_row_only(self):
+        reads = ("# Recurring reads\n\n| Read | Due when | Writes | Last run |\n| --- | --- | --- | --- |\n"
+                 "| Chat mentions | daily | x | <YYYY-MM-DD HH:MM> |\n"
+                 "| Brain prune | monthly | knowledge/org/scores.md, drafts/YYYY-MM-DD-prune.md | <YYYY-MM-DD> |\n\nAfter.\n")
+        p = self.root / S.READS_REL
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(reads.encode("utf-8"))
+        self.assertEqual(self.run_main("prune")[0], 0)
+        self.assertEqual(p.read_bytes().decode("utf-8"), reads.replace("| <YYYY-MM-DD> |", "| 2026-12-17 |"))
+        self.assertEqual(self.run_main("prune", "--today", "2026-12-20")[0], 0)
+        self.assertIn("| Brain prune | monthly | knowledge/org/scores.md, drafts/YYYY-MM-DD-prune.md | 2026-12-20 |",
+                      p.read_text("utf-8"))
+        self.assertEqual(self.run_main("score", "--today", "2026-12-21")[0], 0)
+        self.assertNotIn("2026-12-21", p.read_text("utf-8"))
 
     def test_check_mode(self):
         self.assertEqual(self.run_main("score", "--check")[0], 1)

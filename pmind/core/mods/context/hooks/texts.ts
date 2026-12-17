@@ -16,6 +16,8 @@ export const CHECK = {
   replyExamples: 'reply-examples',
   changedUnderMe: 'changed-under-me',
   gatePicker: 'gate-picker',
+  openUnasked: 'open-unasked',
+  replyLength: 'reply-length',
 } as const
 
 const ruleTail = (rule: string | undefined) => (rule ? ` Rules: ${rule}.` : '')
@@ -80,3 +82,13 @@ export const gatePicker = (id: string, question: string, cmd: string): string =>
   `When they answer, run \`${cmd} set ${id} <on|off|later>\` and give them the one line it prints. ` +
   `Then run \`${cmd} next --json\`: if it names another gate, ask that one the same way (its question: \`${cmd} ask-text <id>\`), one gate at a time. ` +
   'If their message already answers this question, save it and go on to the next gate. Never ask more than one gate in one message, and never pick for them.'
+
+/** On mode of open-unasked, after the call: an open the owner did not ask for, or one in the wmux pane. */
+export const openNote = (what: string, fault: 'unasked' | 'wmux pane', rule: string | undefined): string =>
+  (fault === 'unasked'
+    ? `OPEN CHECK: this opened a page (${what}) though the owner's latest message asks to open, show or view nothing. Open nothing until asked: give the path or URL, or say "refresh".`
+    : `OPEN CHECK: this opened a page in the wmux pane (${what}); pages the owner asks to see open in Chrome.`) + ruleTail(rule)
+
+/** On mode of reply-length, on the owner's next prompt: the last reply ran past the word cut. */
+export const lengthNote = (words: number, limit: number, rule: string | undefined): string =>
+  `LENGTH CHECK: the last reply ran ${words} words, past ${limit}. Tighten the next one: the result first, one sentence a bullet, no route or filler.${ruleTail(rule)}`

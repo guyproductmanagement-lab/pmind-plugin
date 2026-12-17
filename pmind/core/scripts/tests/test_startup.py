@@ -57,6 +57,7 @@ READS = """# Recurring reads
 | Release notes | weekly | knowledge/product/release-notes/ | 2027-02-07 |
 | Competitor refresh | <monthly / none> | knowledge/market/ | <YYYY-MM-DD> |
 | Daily brief | daily; runner: {runner} | drafts/ | 2027-02-08 08:00 |
+| Brain prune | monthly | drafts/YYYY-MM-DD-prune.md | 2027-01-02 |
 """
 
 
@@ -191,6 +192,36 @@ class StartupTest(unittest.TestCase):
         self.assertNotIn("Release notes", line)                          # weekly, 3 days
         self.assertNotIn("Competitor refresh", line)                     # not turned on, no cadence
         self.assertNotIn("Daily brief", out)                             # Daily brief: off
+
+    def test_brain_prune_runs_in_the_session_not_as_an_agent(self):
+        b = self.brain(reads="daily chat mentions / monthly brain prune", git=HAS_GIT)
+        out = b.run()[1]
+        agents = next(l for l in out.split("\n") if l.startswith("Recurring reads due today"))
+        self.assertNotIn("Brain prune", agents)
+        self.assertIn("Recurring read due today: Brain prune (last run 2027-01-02): runs in the session, not as an "
+                      "agent: py -3 core/scripts/scores.py prune", out)
+        self.assertNotIn("Brain prune", self.brain(git=HAS_GIT).run()[1])  # not turned on
+
+    def test_correction_fires_since_the_last_corrections_draft_print_one_line_at_10(self):
+        b = self.brain(git=HAS_GIT)
+        fire = lambda d, answer="allow", mod="context", check="correction": json.dumps(
+            {"date": f"{d}T09:00:00.000Z", "mod": mod, "check": check, "answer": answer, "detail": "no, the other one"})
+        logs = b.root / ".pm-brain" / "mod-fires"
+        logs.mkdir(parents=True)
+        (b.root / "drafts").mkdir()
+        (b.root / "drafts" / "2027-01-20-corrections.md").write_text("# picks\n", encoding="utf-8")
+        old = [fire("2027-01-19")] * 3 + [fire("2027-01-20", "warn")]              # before or on the draft day
+        new = [fire(f"2027-01-{d}") for d in range(21, 30)]                         # 9 after it
+        noise = [fire("2027-02-01", mod="reply-check"), fire("2027-02-01", check="fan-out"), fire("2027-02-11")]
+        (logs / "2027-01.jsonl").write_text("\n".join(old + new) + "\n", encoding="utf-8")
+        (logs / "2027-02.jsonl").write_text("\n".join(noise) + "\n", encoding="utf-8")
+        self.assertNotIn("corrections logged", b.run()[1])
+        (logs / "2027-02.jsonl").write_text("\n".join(noise + [fire("2027-02-09", "warn")]) + "\n", encoding="utf-8")
+        out = b.run()[1]
+        lines = [l for l in out.split("\n") if "corrections logged" in l]
+        self.assertEqual(lines, ["10 corrections logged since 2027-01-20; the monthly corrections pass will read them"])
+        self.assertLess(out.index("corrections logged"), out.index("Then give the orientation"))
+        self.assertNotIn("corrections logged", b.run(stdin=json.dumps({"source": "clear"}))[1])
 
     def test_no_reads_turned_on_lists_none(self):
         b = self.brain(reads="<none / daily chat mentions>", git=HAS_GIT)

@@ -91,6 +91,25 @@ class SkillStubsTest(unittest.TestCase):
         self.assertEqual(code, 1, out)  # the row went away: the stub is stale
         self.assertIn("update  .claude/skills/alpha/SKILL.md", out)
 
+    def test_hidden_skills_with_no_company(self):
+        (self.root / "company").mkdir()
+        (self.root / "personal").mkdir(exist_ok=True)
+        company = self.root / "company" / "COMPANY.md"
+        company.write_text("# Company config\n\n## Company\n\n- Name: none\n", encoding="utf-8")
+        (self.root / "personal" / "PERSONAL.md").write_text(
+            "# Personal\n\n- Skills hidden with no company: `alpha` (`beta` stays listed)\n", encoding="utf-8")
+        self.assertEqual(self.run_it()[0], 0)
+        alpha = (self.root / ".claude/skills/alpha/SKILL.md").read_text("utf-8")
+        beta = (self.root / ".claude/skills/beta/SKILL.md").read_text("utf-8")
+        self.assertIn("\ndisable-model-invocation: true\n---\n", alpha)
+        self.assertNotIn("disable-model-invocation", beta)  # a name inside the note is not hidden
+        company.write_text("# Company config\n\n## Company\n\n- Name: Acme\n", encoding="utf-8")
+        code, out = self.run_it("--check")
+        self.assertEqual(code, 1, out)  # a company set: the stub shows again
+        self.assertIn("update  .claude/skills/alpha/SKILL.md", out)
+        self.assertEqual(self.run_it()[0], 0)
+        self.assertNotIn("disable-model-invocation", (self.root / ".claude/skills/alpha/SKILL.md").read_text("utf-8"))
+
     def test_the_engine_stubs_are_current(self):
         r = subprocess.run([sys.executable, str(ENGINE / "core" / "scripts" / "skill_stubs.py"), "--check"],
                            capture_output=True, text=True, encoding="utf-8")

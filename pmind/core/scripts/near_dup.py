@@ -8,8 +8,9 @@ Usage: near_dup.py <root> [--threshold T] [--exclude DIR]...
   --exclude DIR   skip any file with a folder of this name in its path (repeatable)
 
 Skipped: .full.md files, anything under an archive/ folder (and .git, node_modules),
-YAML front matter, headings (a shared section name is not a shared rule), lines under 6
-words, and lines with under 3 words that are not numbers (date lists such as Recurred: lines).
+YAML front matter, headings (a shared section name is not a shared rule), `Recurred:` lines
+(correction dates and notes on them, never a rule), lines under 6 words, and lines with under
+3 words that are not numbers (other date lists).
 
 Method: each line is lowercased, punctuation is dropped, stopwords are dropped, and what is
 left becomes a set of words. Two lines from different files are a pair when the Jaccard score
@@ -88,7 +89,7 @@ def file_lines(path):
                 break
     for i in range(start, len(lines)):
         line = lines[i]
-        if line.lstrip().startswith("#"):
+        if line.lstrip().startswith(("#", "Recurred:")):
             continue
         w = words(line)
         if len(w) >= MIN_WORDS and sum(1 for x in w if not x.isdigit()) >= MIN_TEXT_WORDS:

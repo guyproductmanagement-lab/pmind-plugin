@@ -5,6 +5,9 @@ Usage:
   scores.py score [--brain DIR] [--out PATH] [--json] [--months 3] [--today YYYY-MM-DD]
   scores.py score --check [--brain DIR] [--out PATH] [--today YYYY-MM-DD]
   scores.py prune [--brain DIR] [--out PATH] [--months 3] [--today YYYY-MM-DD]
+  scores.py history [--backfill] [--since YYYY-MM-DD] [--scratch DIR] [--brain DIR] [--today YYYY-MM-DD]
+  scores.py bump <ref>... helpful|harmful [--run SKILL] [--brain DIR] [--today YYYY-MM-DD]
+  scores.py applied <skill> [<ref>...] [--all-active] [--session ID] [--brain DIR] [--today YYYY-MM-DD]
 
 score writes the scoreboard, default knowledge/org/scores.md: a summary of counts per verdict, then
 one table per kind (item | uses | helpful | harmful | last used | verdict), worst first:
@@ -12,7 +15,9 @@ one table per kind (item | uses | helpful | harmful | last used | verdict), wors
                    else built from the layers): fires in the fire logs, last fire, answers
   Rule files       every .md under core/rules/, .claude/rules/, <person layer>/rules/ and config
                    rulesRoots: loads, the context mod's `loader` fire lines whose detail is the file
-  Rule items       each `## ` item with a `Recurred:` line: its correction dates
+  Rule items       each `## ` item with a `Recurred:` line: its correction dates (a date inside a
+                   parenthesized note on the line is not one); 3 or more in the last 30 days is
+                   `keeps breaking`, else not measured (corrections, not uses)
   Lessons          every lessons file (§ Skill rules Lessons file cells in COMPANY.md and PERSONAL.md,
                    core/skills/*/lessons.md, <layer>/skills/*/lessons.md, .claude/commands/lessons/*.md):
                    `<date> | <step> | <what> | <rule> | count N [helpful H harmful M] [last D] [in skill]`;
@@ -25,9 +30,37 @@ one table per kind (item | uses | helpful | harmful | last used | verdict), wors
 CHECK_MAX_DAYS days. --json also prints the scores as JSON.
 
 prune runs score (so it writes the scoreboard too), then drafts/<today>-prune.md: one ranked list,
-harmful, stale, unused, near-duplicate rule lines (near_dup.py), dead cites (check_cites.py), ready to
-promote; each line is what | evidence | proposed action. It moves, archives and deletes nothing: the
-owner picks, and archiving follows .claude/rules/drafts-and-archiving.md.
+keeps breaking (first, with its dates: needs a check or a sharper rule), harmful, stale, unused, near-duplicate rule lines (near_dup.py), lesson merges (lesson lines of every
+lessons file, same file or not, whose rules are one rule: the survivor and the summed counts), dead cites
+(check_cites.py, plus files a lesson line names that no longer exist), ready to promote; each line is what | evidence | proposed action. It moves, archives and deletes nothing: the
+owner picks, and archiving follows .claude/rules/drafts-and-archiving.md. Then it sets the Last run cell of the
+Brain prune row of knowledge/org/recurring-reads.md to today, and changes nothing else there.
+
+score and prune also merge one dated row into knowledge/org/scores-history.md (not when score has --out):
+counts per verdict, lessons and lessons in skill, then Recurred dates, stress runs, their open holes and fire
+lines dated in the row's calendar month, then Corrections: the `correction` fire lines of the context mod
+(answer allow in log mode, warn in on mode) in the 7 days up to the row's date. A history file with fewer
+columns keeps its rows; a column they lack stays blank. One row per day; a second run replaces it. history --backfill adds a
+row for each Sunday from --since up to today, scored on a git archive of the last commit before that day and
+the live fire logs up to that day; days with no commit before them are named and skipped.
+
+Lesson refs: `<lessons file>#<key>`, the key the first 8 hex digits of the sha1 of the line's date and rule
+cells, so a ref survives lines added, merged or archived above it (a rule edit gives a new key, and an old ref
+to it fails as not found rather than bumping a neighbour). `<lessons file>:<line>` is accepted as input and
+stored as its key.
+
+bump raises helpful or harmful by 1 on each lesson line named and sets its `last` to today (apply --counts:
+the session's date; `last` never moves back); a line with only `count N` gets `helpful H harmful M last D`
+after the count. Only those lines change; every ref is checked
+before any file is written. --run SKILL adds the refs of that skill's last `applied` line.
+applied appends `<date> | applied | <ref>, ... | session <id> skill <skill>` to the skill's run log (its § Skill
+rules Run log cell, else runs.md next to its SKILL.md, else <lessons stem>-runs.md next to its lessons file): the
+lessons a run used, so the owner's later keep or correction bumps them. --all-active records every lesson line
+of the skill's lessons file not scored harmful (the skill's step 1 runs it after reading its lessons). The
+session is --session, else $CLAUDE_CODE_SESSION_ID (Claude Code sets it in every shell; it is the transcript's
+file name, so corrections.py export joins the owner's messages to it), else $CLAUDE_SESSION_ID, else today's
+date. A ref the session already recorded is not written twice. corrections.py apply --counts bumps them and
+appends `<date> | counted | <ref> helpful|harmful | session <id>` so no session's use is counted twice.
 
 Fire logs: the configured fires dir (config fires.dir, relative to the brain root, else
 <brain>/.pm-brain/mod-fires; the same as ship.py resolve_fires) and <claude dir>/mod-fires (older
@@ -36,14 +69,19 @@ lines are counted once. Both line shapes are read: {date, mod, check, answer, ..
 {ts, mod, check, result}.
 
 Verdicts, worst first (thresholds are the constants below):
+  keeps breaking  a rule item with BREAK_DATES or more `Recurred:` dates in the last BREAK_DAYS days: the
+                rule is written and still broken, so it needs a check or a sharper rule
   harmful       a lesson with harmful >= 1 and harmful >= helpful; a stress check dropped in the
                 last HARMFUL_STREAK runs that name it
   stale         used, but not in the last N days (PERSONAL.md § Cadence settings `Prune stale after:
                 <N> days`, default STALE_DAYS); a lesson at count 1, older than LESSON_STALE_DAYS
                 days, not in skill
-  unused        measurable, its tier running, no use in the window; a stress check named in none of
+  unused        measurable, its tier running, no use in the window (a check that runs only in ship.py: no
+                hit in the last SHIP_UNUSED_RUNS or more ship.py runs, counted from its `ship-run` fire lines,
+                so a check that never ran is not called unused); a stress check named in none of
                 the last UNUSED_RUNS runs that carry the checks field
-  promote       a lesson at count 2 or more, harmful 0 or blank, not in skill
+  promote       a lesson not in skill with harmful 0 or blank and count PROMOTE_COUNT or more, or helpful
+                PROMOTE_HELPFUL or more (kept that often counts as verified)
   healthy
   not measured  with the reason: tier not running (every tier's mod is off in enabledPlugins), the
                 fire log covers fewer than MIN_COVERAGE_DAYS days, loads on index or judgment only,
@@ -73,20 +111,42 @@ LESSON_STALE_DAYS = 90   # a count-1 lesson not in skill, older than this, is st
 MIN_COVERAGE_DAYS = 30   # zero uses count as unused only when the fire log covers this many days
 HARMFUL_STREAK = 3       # a stress check dropped in this many runs in a row is harmful
 UNUSED_RUNS = 5          # a stress check that found nothing in this many runs is unused
+SHIP_UNUSED_RUNS = 10    # a ship-only check with no hit is unused only after this many ship.py runs
+SHIP_RUN = "ship-run"    # ship.py's one fire line per run
 CHECK_MAX_DAYS = 35      # score --check fails on a scoreboard older than this
+PROMOTE_COUNT = 2        # a lesson seen this many times, harmful 0, is ready to promote ...
+PROMOTE_HELPFUL = 3      # ... and so is one kept this many times, harmful 0
+BREAK_DATES = 3          # a rule item with this many Recurred dates ...
+BREAK_DAYS = 30          # ... in this many days keeps breaking
+CORRECTION = ("context", "correction")   # the context mod's correction fire line
+CORRECTION_ANSWERS = ("allow", "warn")   # log mode writes allow, on mode warn
+CORRECTION_DAYS = 7      # the history row's Corrections column: fire lines in this many days up to its date
 DEFAULT_MONTHS = 3
 NEAR_DUP_MAX = 20        # near-duplicate pairs listed in the prune list; the rest are counted
 SCORES_REL = "knowledge/org/scores.md"
 FIRES_DEFAULT = ".pm-brain/mod-fires"
 CONFIG_NAME = "brain.config.json"
-VERDICTS = ("harmful", "stale", "unused", "promote", "healthy", "not measured")
+VERDICTS = ("keeps breaking", "harmful", "stale", "unused", "promote", "healthy", "not measured")
 # Where each check-library tier runs (core/scripts/checks/SCHEMA.md): None is a script, run on call.
 TIER_MODS = {"ship": None, "send": "gate", "reply": "reply-check", "ask": "reply-check"}
-CHECK_MODS = {"ship", "artifact-gate", "gate", "reply-check"}
+CHECK_MODS = {"ship", "artifact-gate", "gate", "reply-check", "context"}
+# A code row whose `in` names core/mods/<mod> runs in that mod, whatever its tier (the context mod's
+# open-unasked and reply-length rows, say): its fires and its on or off state are that mod's.
+IN_MOD = re.compile(r"^core/mods/([a-z0-9-]+)/?$")
 LOADER = ("context", "loader")
 ENDING = "Nothing moved. The owner picks; archiving follows .claude/rules/drafts-and-archiving.md."
 
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+PARENS = re.compile(r"\([^()]*\)")
+
+
+def recurred_dates(line: str) -> list[str]:
+    """The correction dates of a `Recurred:` line: dates in the list itself, not dates quoted inside a
+    parenthesized note ("2026-12-11 (reopened it; first seen 2026-11-23)" is one date)."""
+    prev = None
+    while prev != line:
+        prev, line = line, PARENS.sub("", line)
+    return DATE.findall(line)
 LESSON = re.compile(r"^\s*(\d{4}-\d{2}-\d{2})\s*\|")
 RUN = re.compile(r"^\s*(\d{4}-\d{2}-\d{2})\s*\|\s*([^|]+?)\s*\|")
 CHECKS_FIELD = re.compile(r"^checks\s+(.+)$", re.I)
@@ -170,6 +230,7 @@ class Brain:
     def __init__(self, root: pathlib.Path, today: dt.date, months: int, claude_dir: pathlib.Path):
         self.root, self.today, self.months, self.claude_dir = root, today, months, claude_dir
         self.skips: dict[str, int] = {}
+        self.more_fires: list[pathlib.Path] = []  # history backfill: the live brain's fire logs
         self.notes: list[str] = []
         self.config_path = root / CONFIG_NAME if (root / CONFIG_NAME).is_file() else None
         try:
@@ -221,7 +282,7 @@ def fires_dirs(b: Brain) -> list[pathlib.Path]:
         if not p.is_absolute():
             p = b.root / p
     out = []
-    for q in (p, b.claude_dir / "mod-fires"):
+    for q in (p, b.claude_dir / "mod-fires", *b.more_fires):
         if q.resolve() not in [o.resolve() for o in out]:
             out.append(q)
     return out
@@ -257,12 +318,13 @@ def read_fires(b: Brain) -> tuple[list[dict], dict]:
                     stats["duplicates"] += 1
                     continue
                 seen.add(key)
-                if when < b.start:
+                if when < b.start or when > b.today:
                     continue
                 stats["lines"] += 1
                 detail = str(raw.get("detail") or "").replace("\\", "/")
                 out.append({"date": when, "mod": raw["mod"], "check": raw["check"],
-                            "answer": str(raw.get("answer") or raw.get("result") or ""), "detail": detail})
+                            "answer": str(raw.get("answer") or raw.get("result") or ""), "detail": detail,
+                            "rule": str(raw.get("rule") or "").strip()})
     return out, stats
 
 
@@ -334,10 +396,15 @@ def check_rows(b: Brain) -> list[dict]:
 
 
 def score_checks(b: Brain, fires, ep) -> list[dict]:
+    runs_of_ship = sum(1 for f in fires if f["mod"] == "ship" and f["check"] == SHIP_RUN)
     tiers: dict[str, set] = {}
+    in_mod: dict[str, str] = {}
     for r in check_rows(b):
         if isinstance(r, dict) and isinstance(r.get("id"), str):
             tiers.setdefault(r["id"], set()).update((r.get("tiers") or {}).keys())
+            m = IN_MOD.match(str(r.get("in") or "").replace("\\", "/")) if r.get("match") == "code" else None
+            if m:
+                in_mod[r["id"]] = m.group(1)
     out = []
     for cid in sorted(tiers):
         hits = [f for f in fires if f["check"] == cid and f["mod"] in CHECK_MODS]
@@ -347,7 +414,7 @@ def score_checks(b: Brain, fires, ep) -> list[dict]:
         last = max((h["date"] for h in hits), default=None)
         states, starts = [], []
         for t in sorted(tiers[cid]):
-            mod = TIER_MODS.get(t)
+            mod = in_mod.get(cid, TIER_MODS.get(t))
             states.append(True if mod is None else mod_on(ep, mod))
             if mod is None:
                 starts.append(first_line(fires, "ship"))
@@ -356,6 +423,15 @@ def score_checks(b: Brain, fires, ep) -> list[dict]:
         on = True if True in states else (None if None in states else False)
         starts = [s for s in starts if s]
         verdict = use_verdict(b, len(hits), last, min(starts) if starts else None, on, "fire")
+        live_mods = [m for t in tiers[cid] for m in [in_mod.get(cid, TIER_MODS.get(t))] if m is not None and mod_on(ep, m)]
+        if not hits and "ship" in tiers[cid] and not live_mods and on is not None:
+            ran = runs_of_ship
+            if ran >= SHIP_UNUSED_RUNS:
+                verdict = "unused"
+            elif ran:
+                verdict = f"not measured ({ran} ship runs, fewer than {SHIP_UNUSED_RUNS})"
+            else:
+                verdict = "not measured (no ship-run lines: ship.py runs not counted yet)"
         uses = str(len(hits)) + (" (" + ", ".join(f"{k} {v}" for k, v in sorted(answers.items())) + ")" if answers else "")
         out.append(item("Pattern checks", f"{cid} ({', '.join(sorted(tiers[cid]))})", uses, last=last,
                         verdict=verdict, where="checks.json",
@@ -412,7 +488,13 @@ def score_rule_files(b: Brain, fires, ep) -> list[dict]:
     return out
 
 
-def score_rule_items(b: Brain) -> list[dict]:
+def score_rule_items(b: Brain, fires=()) -> list[dict]:
+    """Rule items by their Recurred dates; the fire lines whose rule names the item (a check's
+    checks.<id>.rule, log mode included) are counted beside them."""
+    by_rule: dict[str, int] = {}
+    for f in fires:
+        if f.get("rule"):
+            by_rule[f["rule"]] = by_rule.get(f["rule"], 0) + 1
     out = []
     for f in rules_files(b):
         r = rel(f, b.root)
@@ -424,7 +506,7 @@ def score_rule_items(b: Brain) -> list[dict]:
                 continue
             if not line.startswith("Recurred:"):
                 continue
-            ds = {d for d in DATE.findall(line) if day(d)}
+            ds = {d for d in recurred_dates(line) if day(d)}
             if not ds:
                 b.skip("Recurred lines")
                 continue
@@ -432,9 +514,17 @@ def score_rule_items(b: Brain) -> list[dict]:
         for (heading, hline), ds in found.items():
             ds = sorted(ds)
             word = "correction" if len(ds) == 1 else "corrections"
-            out.append(item("Rule items", f"{r} § {heading}", f"{len(ds)} {word}", last=ds[-1],
-                            verdict="not measured (corrections, not uses)", where=f"{r}:{hline}",
-                            why=f"recurred {len(ds)} times, last {ds[-1]}"))
+            recent = [d for d in ds if 0 <= b.age(day(d)) < BREAK_DAYS]
+            if len(recent) >= BREAK_DATES:
+                v, act = "keeps breaking", "needs a check or a sharper rule"
+                why = f"Recurred {len(recent)} times in the last {BREAK_DAYS} days: {', '.join(recent)}"
+            else:
+                v, act, why = "not measured (corrections, not uses)", "", f"recurred {len(ds)} times, last {ds[-1]}"
+            n = by_rule.get(f"{r} § {heading}", 0)
+            if n:
+                why += f"; {n} check {'fire' if n == 1 else 'fires'} name it"
+            out.append(item("Rule items", f"{r} § {heading}", f"{len(ds)} {word}" + (f", {n} fires" if n else ""), last=ds[-1],
+                            verdict=v, where=f"{r}:{hline}", why=why, action=act))
     return out
 
 
@@ -491,7 +581,7 @@ def score_lessons(b: Brain) -> list[dict]:
                 v, act = "stale", "archive verbatim, or keep"
             elif count == 1 and not in_skill and when and b.age(when) > LESSON_STALE_DAYS:
                 v, act = "stale", "archive verbatim, or keep"
-            elif count >= 2 and not harmful and not in_skill:
+            elif not harmful and not in_skill and (count >= PROMOTE_COUNT or (helpful or 0) >= PROMOTE_HELPFUL):
                 v, act = "promote", f"promote into step {cut(cells[1], 30)}"
             else:
                 v, act = "healthy", "keep"
@@ -623,12 +713,136 @@ def score(b: Brain) -> dict:
     ep = plugins(b)
     if ep is None:
         b.notes.append(f"no readable {b.claude_dir.as_posix()}/settings.json: mod tiers not measured")
-    items = (score_checks(b, fires, ep) + score_rule_files(b, fires, ep) + score_rule_items(b)
+    items = (score_checks(b, fires, ep) + score_rule_files(b, fires, ep) + score_rule_items(b, fires)
              + score_lessons(b) + score_stress(b))
     by = {s: sorted([i for i in items if i["section"] == s], key=rank) for s in SECTIONS}
     counts = {v: sum(1 for i in items if base(i["verdict"]) == v) for v in VERDICTS}
     return {"today": b.today.isoformat(), "since": b.start.isoformat(), "stale_days": b.stale_days,
-            "fires": stats, "skips": dict(b.skips), "notes": list(b.notes), "counts": counts, "sections": by}
+            "fires": stats, "skips": dict(b.skips), "notes": list(b.notes), "counts": counts, "sections": by,
+            "trend": trend(b, fires)}
+
+
+# ---------- the trend: knowledge/org/scores-history.md ----------
+
+HISTORY_REL = "knowledge/org/scores-history.md"
+HISTORY_COLS = ("Date", "Keeps breaking", "Harmful", "Stale", "Unused", "Promote", "Healthy", "Not measured", "Lessons",
+                "In skill", "Recurred", "Stress runs", "Holes", "Fire lines", "Corrections")
+HOLES = re.compile(r"holes open\s+(\d+)", re.I)
+
+
+def trend(b: Brain, fires) -> dict:
+    """The month-to-date numbers of the trend row: lessons (scored lines plus bullets of unscored files) and
+    those in skill; Recurred dates, stress runs and their open holes, and fire lines dated this month."""
+    month = (b.today.year, b.today.month)
+
+    def this_month(d):
+        return d is not None and (d.year, d.month) == month and d <= b.today
+    lessons = in_skill = 0
+    for f in lessons_files(b):
+        text = no_comments(read(f)).split("\n")
+        scored = [l for l in text if LESSON.match(l) and num(r"\bcount\s+(\d+)", l.rsplit("|", 1)[-1]) is not None]
+        rows = scored or [l for l in text if re.match(r"^\s*[-*]\s+\S", l)]
+        lessons += len(rows)
+        in_skill += sum(1 for l in rows if re.search(r"\bin skill\b", l, re.I))
+    recurred = 0
+    for f in rules_files(b):
+        for line in no_comments(read(f)).split("\n"):
+            if line.startswith("Recurred:"):
+                recurred += sum(1 for d in set(recurred_dates(line)) if this_month(day(d)))
+    runs = holes = 0
+    seen = set()
+    for log in stress_inputs(b)[0]:
+        for line in no_comments(read(log)).split("\n"):
+            m = RUN.match(line)
+            if not m or line.count("|") < 4 or line.strip() in seen or not this_month(day(m.group(1))):
+                continue
+            if m.group(2).strip().lower() in ("applied", "counted"):
+                continue
+            seen.add(line.strip())
+            runs += 1
+            h = HOLES.search(line)
+            holes += int(h.group(1)) if h else 0
+    week = b.today - dt.timedelta(days=CORRECTION_DAYS - 1)
+    return {"lessons": lessons, "in_skill": in_skill, "recurred": recurred, "stress_runs": runs, "holes": holes,
+            "fire_lines": sum(1 for f in fires if this_month(f["date"])),
+            "corrections": sum(1 for f in fires if (f["mod"], f["check"]) == CORRECTION
+                               and f["answer"] in CORRECTION_ANSWERS and week <= f["date"] <= b.today)}
+
+
+def history_row(res: dict) -> str:
+    c, t = res["counts"], res["trend"]
+    vals = [res["today"], *(c[v] for v in VERDICTS), t["lessons"], t["in_skill"], t["recurred"], t["stress_runs"],
+            t["holes"], t["fire_lines"], t["corrections"]]
+    return "| " + " | ".join(str(v) for v in vals) + " |"
+
+
+HISTORY_HEAD = ["# Scores history", "",
+                "One row per day, appended by `core/scripts/scores.py score` (a second run the same day replaces "
+                "that day's row); rows before the script wrote it are backfilled from git (`scores.py history "
+                "--backfill`). Do not edit by hand.",
+                "Verdict columns: item counts of knowledge/org/scores.md. Lessons: scored lesson lines plus bullets "
+                "of unscored lessons files; In skill: those marked in skill. Recurred, Stress runs, Holes (open holes "
+                "on the run lines) and Fire lines: dated in the row's calendar month, up to its date. Corrections: the "
+                "context mod's correction fire lines (log or on mode) in the 7 days up to its date; blank in rows from "
+                "before the column.", "",
+                "| " + " | ".join(HISTORY_COLS) + " |", "|" + " --- |" * len(HISTORY_COLS)]
+
+
+def write_history(path: pathlib.Path, rows: list[str]) -> int:
+    """Merge rows into the history table by date (a new row replaces the same date's); returns the row count.
+    Old rows are mapped onto the current columns by the file's own header; a column they lack stays blank."""
+    have, head = {}, None
+    for line in read(path).replace("\r\n", "\n").split("\n"):
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if line.startswith("|") and cells and cells[0] == "Date":
+            head = cells
+            continue
+        m = re.match(r"^\|\s*(\d{4}-\d{2}-\d{2})\s*\|", line)
+        if m:
+            if head and head != list(HISTORY_COLS):
+                old = dict(zip(head, cells))
+                line = "|" + "|".join(f" {old[c]} " if old.get(c) else " " for c in HISTORY_COLS) + "|"
+            have[m.group(1)] = line.strip()
+    for r in rows:
+        have[re.match(r"^\|\s*(\d{4}-\d{2}-\d{2})", r).group(1)] = r
+    write(path, "\n".join(HISTORY_HEAD + [have[d] for d in sorted(have)]) + "\n")
+    return len(have)
+
+
+def sundays(since: dt.date, before: dt.date) -> list[dt.date]:
+    d = since + dt.timedelta(days=(6 - since.weekday()) % 7)
+    out = []
+    while d < before:
+        out.append(d)
+        d += dt.timedelta(days=7)
+    return out
+
+
+def backfill(brain: pathlib.Path, since: dt.date, today: dt.date, months: int, cdir: pathlib.Path,
+             scratch: pathlib.Path) -> tuple[list[str], list[str]]:
+    """(rows, notes): a trend row for each Sunday from since to before today, scored on the brain as it stood
+    at the last commit before that day (git archive into scratch), with the live fire logs up to that day."""
+    import tarfile
+    rows, notes = [], []
+    live = Brain(brain, today, months, cdir)
+    for d in sundays(since, today):
+        sha = subprocess.run(["git", "rev-list", "-1", f"--before={d.isoformat()}T00:00:00", "HEAD"], cwd=str(brain),
+                             capture_output=True, text=True).stdout.strip()
+        if not sha:
+            notes.append(f"{d}: no commit before it")
+            continue
+        out = scratch / f"{d.isoformat()}-{sha[:8]}"
+        if not out.is_dir():
+            out.mkdir(parents=True)
+            tar = scratch / f"{d.isoformat()}-{sha[:8]}.tar"
+            with open(tar, "wb") as fh:
+                subprocess.run(["git", "archive", "--format=tar", sha], cwd=str(brain), stdout=fh, check=True)
+            with tarfile.open(tar) as tf:
+                tf.extractall(out, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
+        b = Brain(out, d, months, cdir)
+        b.more_fires = [p for p in fires_dirs(live)]
+        rows.append(history_row(score(b)))
+    return rows, notes
 
 
 def esc(s) -> str:
@@ -642,7 +856,7 @@ def render(res: dict) -> str:
            f"Generated {res['today']} by `core/scripts/scores.py score`. Do not edit by hand; run the script again.",
            f"Window: fire logs since {res['since']}; stale after {res['stale_days']} days. Verdicts and their "
            "rules: the script's docstring. Nothing here is ever called dead.", "",
-           f"- Harmful {c['harmful']}, stale {c['stale']}",
+           f"- Keeps breaking {c['keeps breaking']}, harmful {c['harmful']}, stale {c['stale']}",
            f"- Unused {c['unused']}, promote {c['promote']}",
            f"- Healthy {c['healthy']}, not measured {c['not measured']}",
            f"- Fire lines read {f['lines']} from {f['files']} files, {f['duplicates']} duplicates counted once",
@@ -713,6 +927,113 @@ def dead_cites(b: Brain) -> tuple[list, str]:
     return out, "; ".join(notes)
 
 
+LESSON_DUP = 0.5       # stemmed Jaccard of two lessons' rule cells that makes them one rule on its own
+LESSON_ANCHOR_DUP = 0.15  # the lower score that does when both rule cells name the same file
+CITE = re.compile(r"`([^`\s]+)`|((?:\.{0,2}/)?(?:[\w.-]+/)+[\w.-]+\.(?:md|json|py|js|ts|html|txt|sh|yml|yaml)\b"
+                  r"|\b[\w-]+\.(?:md|json|py|js|ts|html|txt|sh|yml|yaml)\b|\b[a-z0-9]+(?:-[a-z0-9]+){2,}\b)")
+
+
+def stem(w: str) -> str:
+    for suf in ("ing", "ed", "es", "s"):
+        if len(w) > 4 and w.endswith(suf):
+            return w[: -len(suf)]
+    return w
+
+
+def lesson_entries(b: Brain) -> list[dict]:
+    """Every scored lesson line of every lessons file, with its rule's word set and the files it names."""
+    import near_dup
+    out = []
+    for f in lessons_files(b):
+        r = rel(f, b.root)
+        for n, line in enumerate(no_comments(read(f)).split("\n"), 1):
+            if not LESSON.match(line):
+                continue
+            cells = [c.strip() for c in line.split("|")]
+            count = num(r"\bcount\s+(\d+)", cells[-1]) if cells else None
+            if len(cells) < 5 or count is None:
+                continue
+            rule = cells[3]
+            out.append({"file": r, "line": n, "date": cells[0], "count": count, "rule": rule, "text": line,
+                         "helpful": num(r"\bhelpful\s+(\d+)", cells[-1]) or 0,
+                         "harmful": num(r"\bharmful\s+(\d+)", cells[-1]) or 0,
+                         "in_skill": bool(re.search(r"\bin skill\b", cells[-1], re.I)),
+                         "words": frozenset(stem(w) for w in near_dup.tokens(rule)),
+                         "names": {m.group(1) or m.group(2) for m in CITE.finditer(rule)} - {""}})
+    return out
+
+
+def lesson_merges(b: Brain, entries: list[dict]) -> list[list[dict]]:
+    """Groups of lesson lines that state one rule, same file or not: two lines pair when their stemmed rule
+    words reach LESSON_DUP, or LESSON_ANCHOR_DUP when both rule cells name the same file; pairs chain into
+    groups. Each group is ordered survivor first: highest count, then in skill, then latest date."""
+    import near_dup
+    parent = list(range(len(entries)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    for i in range(len(entries)):
+        for j in range(i + 1, len(entries)):
+            a, c = entries[i], entries[j]
+            s = near_dup.jaccard(a["words"], c["words"])
+            if s >= LESSON_DUP or (a["names"] & c["names"] and s >= LESSON_ANCHOR_DUP):
+                parent[find(i)] = find(j)
+    groups: dict[int, list] = {}
+    for i, e in enumerate(entries):
+        groups.setdefault(find(i), []).append(e)
+    out = [sorted(g, key=lambda e: (-e["count"], not e["in_skill"], [-int(x) for x in e["date"].split("-")]))
+           for g in groups.values() if len(g) > 1]
+    return sorted(out, key=lambda g: (-len(g), g[0]["file"], g[0]["line"]))
+
+
+def lesson_dead_cites(b: Brain, entries: list[dict]) -> list[tuple]:
+    """(file, line, name, hint) for each file a lesson line names that no longer exists in the brain. A path
+    is checked from the brain root and from the lessons file; a bare name ending in an extension by file
+    name anywhere; a bare hyphenated name only when the brain names it as a file somewhere (`<name>.md`),
+    so a hyphenated phrase is not read as a cite. The hint is a current file whose name starts the same."""
+    files = []
+    for p in b.root.rglob("*"):
+        parts = p.relative_to(b.root).parts
+        if p.is_file() and not ({".git", "node_modules"} & set(parts)) and parts[0] != "archive":
+            files.append(p.relative_to(b.root).as_posix())
+    names = {f.rsplit("/", 1)[-1] for f in files}
+    stems = {n.rsplit(".", 1)[0] for n in names}
+    corpus = None
+    out, seen = [], set()
+    for e in entries:
+        for m in CITE.finditer(e["text"]):
+            name = (m.group(1) or m.group(2) or "").strip().rstrip(".,;:)")
+            if not name or "://" in name or "<" in name or DATE.fullmatch(name):
+                continue
+            here = (b.root / e["file"]).parent
+            if "/" in name:
+                if not re.search(r"\.\w+$", name) or (b.root / name).exists() or (here / name).exists():
+                    continue
+            elif "." in name:
+                if name in names:
+                    continue
+            else:
+                if name in stems or name.count("-") < 2:
+                    continue
+                if corpus is None:
+                    corpus = "\n".join(read(b.root / f) for f in files if f.endswith(".md"))
+                    corpus += "\n".join(read(p) for p in (b.root / "archive").rglob("*.md")) if (b.root / "archive").is_dir() else ""
+                if f"{name}.md" not in corpus:
+                    continue
+            key = (e["file"], e["line"], name)
+            if key in seen:
+                continue
+            seen.add(key)
+            base_ = name.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+            lead = "-".join(base_.split("-")[:2])
+            hint = sorted(f for f in files if f.rsplit("/", 1)[-1].startswith(lead) and lead != base_)[:1]
+            out.append((e["file"], e["line"], name, hint[0] if hint else ""))
+    return out
+
+
 def merge_target(a: str, c: str) -> tuple[str, str]:
     """(keep, point) for a near-duplicate pair: an engine file under core/ is canonical."""
     return (c, a) if c.startswith("core/") and not a.startswith("core/") else (a, c)
@@ -725,7 +1046,7 @@ def prune_text(b: Brain, res: dict) -> str:
         lines.append(f"{len(lines) + 1}. {what} | {evidence} | {action}")
 
     items = [i for s in SECTIONS for i in res["sections"][s]]
-    for v in ("harmful", "stale", "unused"):
+    for v in ("keeps breaking", "harmful", "stale", "unused"):
         for i in sorted([i for i in items if base(i["verdict"]) == v], key=rank):
             add(f"{v}: {i['section']}: {i['item']}", f"{i['why']}; {i['where']}", i["action"] or "keep")
     pairs, note1 = near_dups(b)
@@ -733,14 +1054,26 @@ def prune_text(b: Brain, res: dict) -> str:
         keep, point = merge_target(fa, fc)
         add(f"near-duplicate: {fa}:{la} and {fc}:{lc}", f"Jaccard {score_:.2f}",
             f"merge into {keep}; {point} points to it")
+    entries = lesson_entries(b)
+    for g in lesson_merges(b, entries):
+        keep, rest = g[0], g[1:]
+        total = sum(e["count"] for e in g)
+        h, m = sum(e["helpful"] for e in g), sum(e["harmful"] for e in g)
+        refs = ", ".join(f"{e['file']}:{e['line']}" for e in g)
+        add(f"lesson merge: {refs}", f"one rule in {len(g)} lessons: {cut(keep['rule'], 70)}",
+            f"keep {keep['file']}:{keep['line']} as count {total} helpful {h} harmful {m}; archive "
+            + ", ".join(f"{e['file']}:{e['line']}" for e in rest) + " verbatim")
     cites, note2 = dead_cites(b)
     for f, n, kind, target in cites:
         add(f"dead cite: {f}:{n}", f"{kind}: {cut(target, 80)}", "fix cite")
+    for f, n, name, hint in lesson_dead_cites(b, entries):
+        add(f"dead cite: {f}:{n}", f"lesson names {name}, no such file now" + (f"; nearest {hint}" if hint else ""),
+            f"repoint to {hint}" if hint else "fix or drop the name")
     for i in sorted([i for i in items if base(i["verdict"]) == "promote"], key=rank):
         add(f"promote: {i['item']}", f"{i['why']}; {i['where']}", i["action"])
     head = [f"# Prune candidates {b.today.isoformat()}", "",
-            f"From `core/scripts/scores.py prune`, scoreboard {SCORES_REL} of the same run. Ranked: harmful, stale, "
-            "unused, near-duplicates, dead cites, ready to promote. Each line: what | evidence | proposed action.", ""]
+            f"From `core/scripts/scores.py prune`, scoreboard {SCORES_REL} of the same run. Ranked: keeps breaking, harmful, stale, "
+            "unused, near-duplicates, lesson merges, dead cites, ready to promote. Each line: what | evidence | proposed action.", ""]
     extra = []
     if len(pairs) > NEAR_DUP_MAX:
         extra.append(f"{len(pairs) - NEAR_DUP_MAX} more near-duplicate pairs: run core/scripts/near_dup.py.")
@@ -749,6 +1082,302 @@ def prune_text(b: Brain, res: dict) -> str:
             extra.append(f"Not read: {n}.")
     body = lines or ["No candidates."]
     return "\n".join(head + body + ([""] + extra if extra else []) + ["", ENDING]) + "\n"
+
+
+# ---------- bump and applied: the counters in code ----------
+
+REF = re.compile(r"^(.+):(\d+)$")
+KEY_REF = re.compile(r"^(.+)#([0-9a-f]{8})$")
+TAIL_FIELDS = (("helpful", r"\d+"), ("harmful", r"\d+"), ("last", r"\d{4}-\d{2}-\d{2}"))
+
+
+def lesson_key(line: str) -> str:
+    """A lesson line's stable key: the first 8 hex digits of the sha1 of its date and rule cells. Lines added,
+    merged or archived above it do not change it; its count fields changing do not either."""
+    import hashlib
+    cells = [c.strip() for c in line.split("|")]
+    return hashlib.sha1(f"{cells[0]}|{cells[3] if len(cells) > 3 else ''}".encode("utf-8")).hexdigest()[:8]
+
+
+def parse_ref(b: Brain, ref: str) -> tuple[pathlib.Path, int]:
+    """(lessons file, line number) of `<file>#<key>` (found by key wherever the line is now) or `<file>:<line>`."""
+    ref = ref.strip()
+    m = KEY_REF.match(ref) or REF.match(ref)
+    if not m:
+        raise Usage(f"{ref}: give <lessons file>#<key> or <lessons file>:<line>")
+    p = pathlib.Path(m.group(1))
+    p = p if p.is_absolute() else b.root / p
+    if m.re is REF:
+        return p, int(m.group(2))
+    try:
+        lines = no_comments(p.read_bytes().decode("utf-8")).split("\n")
+    except (OSError, UnicodeDecodeError):
+        raise Usage(f"{p.as_posix()}: no readable file")
+    for n, line in enumerate(lines, 1):
+        if LESSON.match(line) and line.count("|") >= 4 and lesson_key(line) == m.group(2):
+            return p, n
+    raise Usage(f"{ref}: no lesson line with that key now (its rule or date changed, or it was archived)")
+
+
+def canon_ref(b: Brain, ref: str) -> str:
+    """The stored form of a ref: `<file relative to the brain>#<key>`; Usage when it names no lesson line."""
+    path, n = parse_ref(b, ref)
+    _lines, line = lesson_at(path, n)
+    return f"{rel(path, b.root)}#{lesson_key(line)}"
+
+
+def canon_or_raw(b: Brain, ref: str) -> str:
+    try:
+        return canon_ref(b, ref)
+    except Usage:
+        return ref.strip()
+
+
+def lesson_at(path: pathlib.Path, n: int) -> tuple[list[str], str]:
+    """(the file's lines with their endings, line n) when line n is a scored lesson line; else Usage."""
+    try:
+        raw = path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        raise Usage(f"{path.as_posix()}: no readable file")
+    lines = raw.splitlines(keepends=True)
+    if not 1 <= n <= len(lines):
+        raise Usage(f"{path.as_posix()}:{n}: the file has {len(lines)} lines")
+    line = lines[n - 1]
+    if not LESSON.match(line) or line.count("|") < 4 or num(r"\bcount\s+(\d+)", line.rsplit("|", 1)[1]) is None:
+        raise Usage(f"{path.as_posix()}:{n}: not a lesson line (<date> | <step> | <what> | <rule> | count N ...)")
+    return lines, line
+
+
+def bumped(line: str, verdict: str, today: dt.date) -> str:
+    """The lesson line with helpful or harmful raised by 1 and last set to today (the session's date when
+    counted later), never earlier than the last it has; the fields are added after `count N` when the line has
+    only that; nothing else on the line changes."""
+    head, tail = line.rsplit("|", 1)
+    end = re.search(r"\r?\n$", tail)
+    eol = end.group(0) if end else ""
+    tail = tail[: len(tail) - len(eol)]
+    vals = {"helpful": num(r"\bhelpful\s+(\d+)", tail) or 0, "harmful": num(r"\bharmful\s+(\d+)", tail) or 0}
+    vals[verdict] += 1
+    had = re.search(r"\blast\s+(\d{4}-\d{2}-\d{2})", tail, re.I)
+    vals["last"] = max(today.isoformat(), had.group(1) if had else "")
+    at = re.search(r"\bcount\s+\d+", tail, re.I).end()
+    for name, pat in TAIL_FIELDS:
+        m = re.search(rf"\b{name}\s+{pat}", tail, re.I)
+        if m:
+            tail = tail[: m.start()] + f"{name} {vals[name]}" + tail[m.end():]
+            at = m.start() + len(f"{name} {vals[name]}")
+        else:
+            tail = tail[:at] + f" {name} {vals[name]}" + tail[at:]
+            at += len(f" {name} {vals[name]}")
+    return head + "|" + tail + eol
+
+
+def bump(b: Brain, refs: list[str], verdict: str, when: dt.date | None = None) -> list[str]:
+    """Raise helpful or harmful on each lesson line named and set its last to `when` (default today); every ref
+    is checked before any file is written."""
+    for ref in refs:
+        lesson_at(*parse_ref(b, ref))
+    when = when or b.today
+    out = []
+    for ref in refs:
+        path, n = parse_ref(b, ref)
+        lines, line = lesson_at(path, n)
+        new = bumped(line, verdict, when)
+        lines[n - 1] = new
+        path.write_bytes("".join(lines).encode("utf-8"))
+        out.append(f"{rel(path, b.root)}#{lesson_key(line)} (line {n}): {verdict} +1, last "
+                   f"{num_last(new)}")
+    return out
+
+
+def num_last(line: str) -> str:
+    m = re.search(r"\blast\s+(\d{4}-\d{2}-\d{2})", line.rsplit("|", 1)[1], re.I)
+    return m.group(1) if m else ""
+
+
+def skill_paths(b: Brain, skill: str) -> tuple[pathlib.Path | None, pathlib.Path | None]:
+    """(run log, lessons file) of a skill: its § Skill rules row cells, else the files next to its SKILL.md
+    (_learn.md § Where a skill's files live); a command or skill with neither keeps its run log next to its
+    lessons file as <lessons stem>-runs.md."""
+    log = lessons = None
+    for r in b.skill_rows():
+        if cell_path(r.get("skill", "")) != skill:
+            continue
+        log = log or cell_path(r.get("run log", ""))
+        lessons = lessons or cell_path(r.get("lessons file", ""))
+    log_p = b.root / log if log else None
+    les_p = b.root / lessons if lessons else None
+    if log_p is None or les_p is None:
+        for d in ("core/skills", f"{b.company}/skills", f"{b.person}/skills", ".claude/skills"):
+            if (b.root / d / skill / "SKILL.md").is_file():
+                log_p = log_p or b.root / d / skill / "runs.md"
+                les_p = les_p or b.root / d / skill / "lessons.md"
+                break
+    if les_p is None and (b.root / ".claude/commands" / f"{skill}.md").is_file():
+        les_p = b.root / ".claude/commands/lessons" / f"{skill}.md"
+    if log_p is None and les_p is not None:
+        log_p = les_p.with_name(f"{les_p.stem}-runs.md")
+    return log_p, les_p
+
+
+SESSION_ENVS = ("CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID")   # Claude Code sets the first in every shell it runs
+APPLIED = re.compile(r"^\s*(\d{4}-\d{2}-\d{2})\s*\|\s*applied\s*\|([^|]*)(?:\|(.*))?$")
+COUNTED = re.compile(r"^\s*(\d{4}-\d{2}-\d{2})\s*\|\s*counted\s*\|\s*(\S+)\s+(helpful|harmful)\s*\|\s*session\s+(\S+)")
+
+
+def session_id(given: str | None, today: dt.date) -> str:
+    """The session an applied line belongs to: --session, else the id Claude Code puts in every shell it
+    starts (CLAUDE_CODE_SESSION_ID, the transcript file's name), else today's date."""
+    import os
+    if given:
+        return given.strip()
+    for name in SESSION_ENVS:
+        v = os.environ.get(name, "").strip()
+        if v:
+            return v
+    return today.isoformat()
+
+
+def active_lessons(b: Brain, skill: str) -> list[str]:
+    """Every scored lesson line of the skill's lessons file whose verdict is not harmful (harmful 1 or more and
+    at least helpful), as <file>:<line> refs."""
+    _log, les = skill_paths(b, skill)
+    if les is None or not les.is_file():
+        return []
+    out = []
+    for n, line in enumerate(no_comments(read(les)).split("\n"), 1):
+        if not LESSON.match(line) or line.count("|") < 4:
+            continue
+        tail = line.rsplit("|", 1)[1]
+        if num(r"\bcount\s+(\d+)", tail) is None:
+            continue
+        helpful, harmful = num(r"\bhelpful\s+(\d+)", tail) or 0, num(r"\bharmful\s+(\d+)", tail) or 0
+        if harmful >= 1 and harmful >= helpful:
+            continue
+        out.append(f"{rel(les, b.root)}#{lesson_key(line)}")
+    return out
+
+
+def run_logs(b: Brain) -> list[pathlib.Path]:
+    """Every run log an applied line can sit in: the Run log cells of § Skill rules, runs.md next to each
+    SKILL.md, and <lessons stem>-runs.md next to each lessons file."""
+    found = [b.root / p for r in b.skill_rows() for p in [cell_path(r.get("run log", ""))] if p]
+    for d in ("core/skills", f"{b.company}/skills", f"{b.person}/skills", ".claude/skills"):
+        found += sorted((b.root / d).glob("*/runs.md"))
+    found += [f.with_name(f"{f.stem}-runs.md") for f in lessons_files(b)]
+    seen, out = set(), []
+    for f in found:
+        if f.is_file() and f.resolve() not in seen:
+            seen.add(f.resolve())
+            out.append(f)
+    return out
+
+
+def applied_records(b: Brain) -> tuple[list[dict], set]:
+    """(applied, counted): each `applied` line of every run log as {date, session, skill, refs, log}, and the
+    (session, ref) pairs a `counted` line already bumped. Refs come back in their stored `<file>#<key>` form; an
+    older `<file>:<line>` ref is read as the lesson on that line now, and one that names no lesson stays as
+    written. An applied line from before sessions were recorded has session None."""
+    recs, counted = [], set()
+    for log in run_logs(b):
+        for line in read(log).split("\n"):
+            m = APPLIED.match(line)
+            if m:
+                extra = m.group(3) or ""
+                sm, km = re.search(r"\bsession\s+(\S+)", extra), re.search(r"\bskill\s+(\S+)", extra)
+                recs.append({"date": m.group(1), "session": sm.group(1) if sm else None,
+                             "skill": km.group(1) if km else None, "log": rel(log, b.root),
+                             "refs": [canon_or_raw(b, x) for x in m.group(2).split(",") if x.strip()]})
+                continue
+            c = COUNTED.match(line)
+            if c:
+                counted.add((c.group(4), canon_or_raw(b, c.group(2))))
+    return recs, counted
+
+
+def applied(b: Brain, skill: str, refs: list[str], session: str | None = None, all_active: bool = False) -> str:
+    """Append `<date> | applied | <ref>, <ref> | session <id> skill <skill>` to the skill's run log: the lessons
+    a run used, so the owner's later keep or correction bumps them (corrections.py apply --counts). --all-active
+    adds every lesson of the skill not scored harmful. A ref this session already recorded is not written again."""
+    log, _les = skill_paths(b, skill)
+    if log is None:
+        raise Usage(f"{skill}: no Skill rules row, SKILL.md or command found, so no run log")
+    sid = session_id(session, b.today)
+    if all_active:
+        refs = list(refs) + active_lessons(b, skill)
+    names = []
+    for ref in refs:
+        name = canon_ref(b, ref)
+        if name not in names:
+            names.append(name)
+    done = {r for rec in applied_records(b)[0] if rec["session"] == sid and rec["skill"] in (skill, None)
+            for r in rec["refs"]}
+    names = [x for x in names if x not in done]
+    if not names:
+        return f"{rel(log, b.root)}: nothing new to record for session {sid}" + ("" if refs else " (no active lessons)")
+    entry = f"{b.today.isoformat()} | applied | {', '.join(names)} | session {sid} skill {skill}\n"
+    old = log.read_bytes().decode("utf-8") if log.is_file() else f"# Runs: {skill}\n\n"
+    if old and not old.endswith("\n"):
+        old += "\n"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_bytes((old + entry).encode("utf-8"))
+    return f"{rel(log, b.root)}: {entry.strip()}"
+
+
+def counted_line(b: Brain, log: pathlib.Path, ref: str, verdict: str, session: str) -> None:
+    """Append `<date> | counted | <ref> <verdict> | session <id>` to a run log: that session's use of the lesson
+    is scored, so a rerun of apply --counts does not count it twice."""
+    old = log.read_bytes().decode("utf-8") if log.is_file() else ""
+    if old and not old.endswith("\n"):
+        old += "\n"
+    log.write_bytes((old + f"{b.today.isoformat()} | counted | {ref} {verdict} | session {session}\n").encode("utf-8"))
+
+
+def last_applied(b: Brain, skill: str) -> list[str]:
+    """The refs of the skill's last `applied` line, for `bump --run <skill>`."""
+    log, _les = skill_paths(b, skill)
+    for line in reversed(read(log).split("\n") if log else []):
+        m = APPLIED.match(line)
+        if m:
+            return [x.strip() for x in m.group(2).split(",") if x.strip()]
+    raise Usage(f"{skill}: no applied line in its run log")
+
+
+# ---------- the prune row's own Last run ----------
+
+READS_REL = "knowledge/org/recurring-reads.md"
+PRUNE_ROW = "Brain prune"
+
+
+def stamp_last_run(brain: pathlib.Path, row: str, today: dt.date) -> bool:
+    """Set the Last run cell of one row of the recurring reads table to today; every other byte stays. False
+    when the file, the row or a Last run column is missing."""
+    path = brain / READS_REL
+    try:
+        text = path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return False
+    lines = text.splitlines(keepends=True)
+    col = None
+    for i, line in enumerate(lines):
+        s = line.strip()
+        if not s.startswith("|"):
+            col = None
+            continue
+        cells = s.strip("|").split("|")
+        if col is None:
+            heads = [c.strip().lower() for c in cells]
+            col = next((k for k, h in enumerate(heads) if h.startswith("last")), -1)
+            continue
+        if col < 0 or len(cells) <= col or cells[0].strip().lower() != row.lower():
+            continue
+        cells[col] = f" {today.isoformat()} "
+        eol = line[len(line.rstrip("\r\n")):]
+        lead = line[: len(line) - len(line.lstrip())]
+        lines[i] = lead + "|" + "|".join(cells) + "|" + eol
+        path.write_bytes("".join(lines).encode("utf-8"))
+        return True
+    return False
 
 
 # ---------- main ----------
@@ -761,16 +1390,32 @@ def write(path: pathlib.Path, text: str) -> None:
 def parse(argv):
     ap = argparse.ArgumentParser(prog="scores.py", description="The brain's rule and check scoreboard and prune list.")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("score", "prune"):
+    for name in ("score", "prune", "history"):
         p = sub.add_parser(name)
         p.add_argument("--brain", default=str(HERE.parents[1]))
         p.add_argument("--out")
         p.add_argument("--months", type=int, default=DEFAULT_MONTHS)
         p.add_argument("--today")
         p.add_argument("--claude-dir", help="where settings.json and mod-fires live (default: the Claude config folder)")
+        if name == "history":
+            p.add_argument("--backfill", action="store_true", help="add a row per Sunday from --since, from git")
+            p.add_argument("--since", default="2026-11-01")
+            p.add_argument("--scratch", help="folder for the git archives of the backfill (default: a new temp folder)")
         if name == "score":
             p.add_argument("--json", action="store_true")
             p.add_argument("--check", action="store_true")
+    p = sub.add_parser("bump")
+    p.add_argument("refs", nargs="*", help="<lessons file>#<key>, or <lessons file>:<line>")
+    p.add_argument("verdict", choices=("helpful", "harmful"))
+    p.add_argument("--run", help="bump every lesson of this skill's last applied line")
+    p = sub.add_parser("applied")
+    p.add_argument("skill")
+    p.add_argument("refs", nargs="*", help="<lessons file>#<key>, or <lessons file>:<line>")
+    p.add_argument("--all-active", action="store_true", help="every lesson of the skill not scored harmful")
+    p.add_argument("--session", help="the session id (default: $CLAUDE_CODE_SESSION_ID, else today)")
+    for p in (sub.choices["bump"], sub.choices["applied"]):
+        p.add_argument("--brain", default=str(HERE.parents[1]))
+        p.add_argument("--today")
     return ap.parse_args(argv)
 
 
@@ -784,8 +1429,20 @@ def main(argv=None) -> int:
         if not brain.is_dir():
             raise Usage(f"--brain {a.brain}: not a folder")
         today = dt.date.fromisoformat(a.today) if a.today else dt.date.today()
-        if a.months < 1:
+        if getattr(a, "months", 1) < 1:
             raise Usage("--months must be 1 or more")
+        if a.cmd in ("bump", "applied"):
+            b = Brain(brain, today, DEFAULT_MONTHS, pathlib.Path("."))
+            if a.cmd == "applied":
+                if not a.refs and not a.all_active:
+                    raise Usage("applied: give <lessons file>#<key> or :<line>, or --all-active")
+                print(applied(b, a.skill, a.refs, a.session, a.all_active))
+                return 0
+            refs = list(a.refs) + (last_applied(b, a.run) if a.run else [])
+            if not refs:
+                raise Usage("bump: give <lessons file>#<key> or :<line>, or --run <skill>")
+            print("\n".join(bump(b, refs, a.verdict)))
+            return 0
     except (Usage, ValueError) as err:
         print(f"scores.py: {err}", file=sys.stderr)
         return 2
@@ -805,8 +1462,22 @@ def main(argv=None) -> int:
             return 1
         print(f"scores: {rel(scores_path, brain)} from {d}")
         return 0
+    if a.cmd == "history":
+        hist = brain / HISTORY_REL
+        rows, notes = [], []
+        if a.backfill:
+            import tempfile
+            scratch = pathlib.Path(a.scratch) if a.scratch else pathlib.Path(tempfile.mkdtemp(prefix="scores-history-"))
+            rows, notes = backfill(brain, dt.date.fromisoformat(a.since), today, a.months, cdir, scratch)
+        n = write_history(hist, rows)
+        for x in notes:
+            print(f"history: {x}")
+        print(f"history: {rel(hist, brain)}: {len(rows)} rows written, {n} in all")
+        return 0
     res = score(b)
     write(scores_path, render(res))
+    if not (a.cmd == "score" and a.out):
+        write_history(brain / HISTORY_REL, [history_row(res)])
     c = res["counts"]
     summary = ", ".join(f"{v} {c[v]}" for v in VERDICTS)
     if a.cmd == "score":
@@ -820,6 +1491,8 @@ def main(argv=None) -> int:
     write(prune_path, text)
     n = sum(1 for line in text.split("\n") if re.match(r"^\d+\. ", line))
     print(f"scores: {rel(scores_path, brain)}: {summary}\nprune: {rel(prune_path, brain)}: {n} candidates")
+    if stamp_last_run(brain, PRUNE_ROW, today):
+        print(f"prune: {READS_REL} row {PRUNE_ROW}: Last run {today.isoformat()}")
     return 0
 
 

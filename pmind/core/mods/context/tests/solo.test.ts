@@ -164,3 +164,15 @@ test('scope: "global" counts in a session outside the brain', async ($, on) => {
   await prompt($)
   expect(await run($, 3)).toEqual(['', '', 'nudge'])
 })
+
+// --- off by its check row ----------------------------------------------------------
+
+for (const [name, off] of [['off true', { off: true }], ['mode off', { mode: 'off' }]] as const) {
+  test(`checks.solo-watch ${name} (PERSONAL.md § Check settings, solo-watch Off yes): no nudge, no deny, no fire`, async ($, on) => {
+    const w = engine(on, { config: { ...GATE, checks: { 'solo-watch': off } } })
+    await prompt($)
+    expect(await run($, 12)).toEqual(Array(12).fill(''))
+    expect(w.toasts).toEqual([])
+    expect(w.fires().filter(f => f.check === 'solo-watch')).toEqual([])
+  })
+}

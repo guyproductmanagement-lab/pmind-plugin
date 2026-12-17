@@ -101,6 +101,11 @@ class NearDupTest(unittest.TestCase):
                  "Recurred: 2026-10-15, 2026-10-28, 2026-11-01, 2026-11-11\n")
         self.assertEqual(N.find_pairs(self.root), [])
 
+    def test_recurred_lines_with_notes_are_not_rules(self):
+        self.put("core/rules/a.md", "Recurred: 2026-12-10 (corrections job, pick 15 from the monthly run)\n")
+        self.put("core/rules/b.md", "Recurred: 2026-12-17 (corrections job, pick 14 from the monthly run)\n")
+        self.assertEqual(N.find_pairs(self.root), [])
+
     def test_usage_errors(self):
         self.assertEqual(self.run_main("--threshold", "2")[0], 2)
         with contextlib.redirect_stderr(io.StringIO()):

@@ -15,6 +15,8 @@ Checks:
  8. Every subagent brief ("You are a subagent") says not to load the brain and follows the em dash setting
  9. No em dash in any file of the skill folder
 10. Files listed in expect.json "files" exist; "file_sections" lists H2s each must hold
+11. The step that reads the lessons file links ../_learn.md § Where a skill's files live, and that section
+    names `scores.py applied <skill> --all-active`, so every run records the lessons it read
 expect.json "known_gaps": exact problem lines parked for a fix elsewhere; they print and pass,
 and fail once fixed so the list is kept true.
 
@@ -201,6 +203,17 @@ def main():
         for s in sections:
             if not any(h == s or h.startswith(s) for h in heads):
                 bad(f"{rel}: missing section '## {s}'")
+
+    # 11
+    learn = read(ROOT / "core" / "skills" / "_learn.md")
+    section = learn.split("## Where a skill's files live", 1)[-1].split("\n## ", 1)[0]
+    if "scores.py applied <skill> --all-active" not in section:
+        bad("_learn.md § Where a skill's files live does not name `scores.py applied <skill> --all-active`")
+    body = text.split("## Learn and improve")[0]
+    reads = [l for l in body.splitlines() if "lessons file" in l]
+    if not any("(../_learn.md) § Where a skill's files live" in l for l in reads):
+        bad("no step that reads the lessons file links ../_learn.md § Where a skill's files live, "
+            "so the run would not record the lessons it read")
 
     return finish(expect.get("known_gaps", []))
 

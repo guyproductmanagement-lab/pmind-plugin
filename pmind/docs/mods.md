@@ -40,6 +40,7 @@ claude plugin install <name>@pmind                          # once per mod
 - `fanOut.block`: `true` denies one call at twice the threshold; `false` or unset sends a second note instead
 - `fanOut.limit`: one sentence the fan-out note adds on how many agents may run at once, for example "Keep total machine CPU under 90%."
 - `checks.<id>.off`: `true` turns the context mod's fan-out, correction or mid-task note off, or its publish check (`artifact-publish`)
+- `checks.<id>.mode`: `"on"`, `"log"` or `"off"` for the context mod's fan-out, correction or mid-task note; `"log"` detects and writes the fire line (answer `allow`, detail the prompt's first 120 characters) but shows no note; a mode set wins over `off`. Set it in PERSONAL.md or COMPANY.md § Check settings: Check `correction`, Setting `Mode`, Value `` `log` ``; `make_config.py` writes it, no rule needed
 - `autonomy.newIdea`: `build` makes the context mod's mid-task note treat a new idea as a go; `save and ask` (default) saves it and asks
 - `deck.slides`: the slide range ship.py checks a deck against (`4-5`); empty (default) checks nothing
 - `writing`: PERSONAL.md § Writing taste and § Tightening strength; deslop.py, ship.py, deslop_facts.py and the checks.json rows (`whenConfig`, `unlessConfig`, `configWords`) read it, so taste is set there and nowhere in the engine

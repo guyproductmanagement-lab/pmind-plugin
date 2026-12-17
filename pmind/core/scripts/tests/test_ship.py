@@ -372,6 +372,10 @@ class Receipts(unittest.TestCase):
         self.assertTrue(any("reused" in r for r in out["report"]), out["report"])
         self.assertEqual(out["hits"], [])
         self.assertEqual(len(self.b.fires()), fires, "a reused receipt checks nothing")
+        runs = [x for x in self.b.fires() if x["check"] == "ship-run"]
+        self.assertEqual(len(runs), 1, "one ship-run line for the run that checked, none for the reuse")
+        self.assertEqual((runs[0]["mod"], runs[0]["answer"]), ("ship", "allow"))
+        self.assertIn("post.md", runs[0]["detail"])
         self.assertEqual(len(self.b.receipts()), 1)
 
     def test_changed_lines_only(self):

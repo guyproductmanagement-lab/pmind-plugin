@@ -10,3 +10,5 @@ core/rules/no-company.md: path: local/folders.md
 .claude/skills/*/SKILL.md: path: core/skills/*/lessons.md # a skill's lessons file, made at its first lesson
 core/scripts/README.md: path: .pm-brain/install.json # written at deploy, so absent from the engine repo
 *: path: knowledge/org/scores.md  # generated: core/scripts/scores.py score writes it on its first run
+*: path: knowledge/org/scores-history.md  # generated: core/scripts/scores.py score appends to it
+*: path: local/corrections-export.jsonl # git-ignored, written by corrections.py export at run time

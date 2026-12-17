@@ -52,7 +52,9 @@ changed line is listed. Tier from the library's edit-of row.
 <brain>/archive/drafts/ (git mv when tracked) and append one dated line to config
 `paths.workLog` (default archive/drafts/sent-log.md); both are staged, nothing is committed.
 
-Every hit logs one fire line (<brain>/.pm-brain/mod-fires/<YYYY-MM>.jsonl, or config fires.dir;
+Every run that checks (not a reused receipt, not --check) logs one `ship-run` fire line (answer allow,
+detail: the file and kind), hit or not, so core/scripts/scores.py can tell a check that never fired from
+one that never ran. Every hit logs one fire line (<brain>/.pm-brain/mod-fires/<YYYY-MM>.jsonl, or config fires.dir;
 the core/mods/shared/fires.ts format, mod "ship") and names its rule from config checks.<id>.rule, else
 its row's rule; each deslop rewrite applied logs one deslop-rewrite line (detail: the rewrite's
 name). --check logs nothing and writes nothing.
@@ -789,6 +791,8 @@ def run(a) -> int:
         report.append(f"receipt {sha[:12]} reused: this exact text passed on {rec.get('at')}; nothing re-checked")
         hits += edit_of_hits(text)
         return finish(a, report, hits, config, None, sha, file_key, kind, checks_key, meta, store, text, fmt, front_n)
+    if not a.check:  # one line per run that checks, hit or not: scores.py tells never fired from never ran
+        fire(config, "ship-run", "allow", None, f"{file_key} {kind}")
 
     # 1 worklist, on the draft as written: no fix has taken a marker or a line off yet.
     # deslop.py makes the same rewrites in memory before it flags, so the line numbers are the

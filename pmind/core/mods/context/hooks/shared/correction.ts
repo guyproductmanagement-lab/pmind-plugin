@@ -8,17 +8,32 @@ import { LEAD_REMINDERS, isMachinePrompt, isOwnerPrompt } from './prompt'
 
 export { isMachinePrompt, isOwnerPrompt }
 
+// Apostrophes are optional throughout: the owner types fast ("dont", "isnt", "sohuld").
 const CORRECTS =
-  /^\s*(?:no+|nope|nono|not|wrong)\b|\b(?:wrong|incorrect|inaccurate|isn'?t accurate|not accurate|makes? no sense|irrelevant|really bad|fucked up|slop)\b/i
-const REPEATS = /\bi (?:already |just )?(?:said|told you|asked (?:you|for)|mean|meant)\b|\byou keep\b|\bstill (?:not|isn'?t|aren'?t|doesn'?t|wrong|broken|missing|there)\b/i
+  /^\s*(?:no+(?!\s+(?:need|problem|worries|rush|you were right)\b)|nope|nono|not|wrong)\b|(?<!\bi was )\b(?:wrong|worong|wrnog|incorrect|inaccurate|isn'?t accurate|not accurate|not real|not a good|not the (?:solution|point|right)|makes? no sense|irrelevant|really bad|fucked up|slop|hide\w*ous|unreadable|isn'?t (?:very |really |that )?(?:good|important|right|clear|impactful|proactive|true|needed|helpful|accurate|real)|(?:very|so) (?:very )?(?:generic|confusing|dense|long|wordy)|you (?:combined|blocked|broke|missed|forgot|ignored|dropped|mixed|removed)|unusable|ugly|wonky|overly \w+|too (?:much|many|long|short|high|low|big|small|dense|general|generic|detailed|analytical|verbose|wordy|busy|slow))\b/i
+const REPEATS =
+  /\bi (?:already |just )?(?:said|told you|asked (?:you|for)|mean|meant)\b|\bwhen i say(?! so\b)\b|\byou keep\b|\bstill (?:not|isn'?t|aren'?t|doesn'?t|wrong|broken|missing|there|very|too|has|have|a|don'?t|doesn'?t|confusing|in|int|on|shows?|says?)\b|(?<!\bdon'?t )\bremember\b|\bno n(?:ee|e)e?d (?:for|to (?:say|check|mention|make|have))|\b(?:did|have) you not\b|\bwhat happened to\b|\bwhere did (?:that|this|it|the|those)\b/i
 const OVERRIDES =
-  /\b(?:shouldn'?t|should be|should have|don'?t need|not (?:just|a|an|the|what|part|in|on|for|sending|only)|instead|stop|forget|why (?:would|did|do|are|is) you)\b/i
-
-const ownerWords = (prompt: string): string =>
+  /\b(?:shouldn'?t|s(?:hould|ohuld|houdl|hsould) (?:be|have|only|just|all|stay\w*|not|look)|(?:from|form) now on|save that|why do we need|don'?t (?:need|want|ask)\w*|is (?:there|that|this|it) real+y|we'?re not|isn'?t (?:that|what|this|there)|there (?:isn'?t|aren'?t)|i'?d rather|rather than|not (?:just|a|an|the|what|part|in|on|for|sending|only)|stop|why (?:would|did|do|does|are|is) (?:you|the|it|this|that))\b|, not (?:the|a|an|just|my|our|in|on)\b/i
+/** The owner's own words: lead reminders, code blocks and inline code cut. */
+export const ownerWords = (prompt: string): string =>
   prompt.replace(LEAD_REMINDERS, '').replace(/```[\s\S]*?```/g, ' ').replace(/`[^`\n]*`/g, ' ')
 
+const PATTERNS = { corrects: CORRECTS, repeats: REPEATS, overrides: OVERRIDES } as const
+
+/** The detector, pure: each pattern group that matched the owner's words, with the words it
+ *  matched ("corrects: wrong"). Empty for a machine prompt or no match. */
+export function correctionHits(prompt: string | undefined): string[] {
+  if (prompt === undefined || !isOwnerPrompt({ prompt })) return []
+  const p = ownerWords(prompt).replace(/[\u2018\u2019]/g, "'")
+  const hits: string[] = []
+  for (const [name, re] of Object.entries(PATTERNS)) {
+    const m = re.exec(p)
+    if (m) hits.push(`${name}: ${m[0].trim()}`)
+  }
+  return hits
+}
+
 export function isCorrection(prompt: string | undefined): boolean {
-  if (prompt === undefined || !isOwnerPrompt({ prompt })) return false
-  const p = ownerWords(prompt)
-  return CORRECTS.test(p) || REPEATS.test(p) || OVERRIDES.test(p)
+  return correctionHits(prompt).length > 0
 }

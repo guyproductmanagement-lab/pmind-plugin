@@ -2,6 +2,7 @@ import type { On } from 'claude-code'
 import { resetConfigCache } from '../hooks/shared/brain-config'
 import { resetChecksCache } from '../hooks/shared/checks'
 import { resetSolo } from '../hooks/solo'
+import { resetWatch } from '../hooks/register'
 
 // Beneath the plugin in a `claude plugin test`: a made-up disk (`files`), env, session folder,
 // process runs and the tool and classic answers. Made-up paths only; HOME and USERPROFILE are a
@@ -39,6 +40,7 @@ export function engine(on: On, w: World = {}) {
   resetConfigCache()
   resetChecksCache()
   resetSolo()
+  resetWatch()
   const files: Record<string, string> = {}
   const config = w.config === undefined ? { brainRoot: '.' } : w.config
   if (config !== null) files[`${BRAIN}/brain.config.json`] = typeof config === 'string' ? config : JSON.stringify(config)
@@ -118,6 +120,7 @@ export function engine(on: On, w: World = {}) {
   on('classic.UserPromptSubmit', () => ({ additionalContext: w.promptContext ?? ['from beneath'] }))
   on('classic.SessionStart', () => ({}))
   on('classic.SubagentStart', () => ({}))
+  on('classic.Stop', () => ({}))
   return { files, toasts, runs, timeouts, fires: () => Object.entries(files).filter(([p]) => p.includes('/mod-fires/')).flatMap(([, t]) => t.trim().split('\n').map(l => JSON.parse(l))) }
 }
 

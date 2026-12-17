@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { MID_TASK_ASK, MID_TASK_BUILD, REPLY_EXAMPLES_FRAME, correctionCheck, fanOutGate, replyExamplesContext } from '../hooks/texts'
-import { isCorrection } from '../hooks/shared/correction'
+import { correctionHits, isCorrection } from '../hooks/shared/correction'
 import { acts } from '../hooks/register'
 import { BRAIN, HOME, engine, rule } from './world'
 
@@ -122,10 +122,19 @@ test('the correction check skips task notifications, hand-backs and plain asks',
   expect(isCorrection('<system-reminder>not the right one</system-reminder>\nadd a filter to the people page')).toBe(false)
   expect(isCorrection('add a filter to the people page')).toBe(false)
   expect(isCorrection('no, the sync one')).toBe(true)
+  expect(correctionHits('no, the sync one')).toEqual(['corrects: no'])
+  expect(correctionHits('<task-notification> wrong </task-notification>')).toEqual([])
+  expect(correctionHits('add a filter to the people page')).toEqual([])
+  // Tuned on the 2026-12-17 gold replay: typed-fast corrections fire, his own reversals and declines do not.
+  for (const t of ['these dont use tokens, its too long', 'isnt very proactive', 'the 6 weeks in is still int he overview page', 'its hideious', 'you combined them', 'remember short', 'it sohuld just be before and after', 'from now on it all goes in D'])
+    expect(isCorrection(t)).toBe(true)
+  for (const t of ['I was wrong', 'no need to prep, thank you', 'no you were right, lets go back', 'I dont remember what the file is', 'is it ready to publish when I say so?', 'instead of gtm have ceo'])
+    expect(isCorrection(t)).toBe(false)
   expect((await $.classic.UserPromptSubmit({ prompt: '[Subagent hand-back] that is wrong', source: 'user' })).additionalContext).toEqual(['from beneath'])
 })
 
-// Reply examples: config replyExamples on every prompt of the owner's, front matter cut, last.
+// Reply examples: config replyExamples on every prompt of the owner's (or once a session with
+// checks.reply-examples.every session), front matter cut, last.
 test('every prompt of the owner gets the reply examples, after the gate and the correction check', async ($, on) => {
   const w = engine(on, { config: CONFIG, files: examples })
   expect((await $.classic.UserPromptSubmit({ prompt: 'what is open', source: 'user' })).additionalContext).toEqual(['from beneath', WITH_FRAME])
@@ -144,6 +153,29 @@ test('subagent briefs, hand-backs and task notifications get no reply examples',
   ]) {
     expect((await $.classic.UserPromptSubmit(e as never)).additionalContext).toEqual(['from beneath'])
   }
+})
+
+test('checks.reply-examples.every session: the first prompt only, again after /clear and a main-thread compaction', async ($, on) => {
+  const w = engine(on, { config: { ...CONFIG, checks: { ...CONFIG.checks, 'reply-examples': { every: ['session'] } } }, files: examples })
+  on('session.end', (_, e) => ({ sessionId: e.sessionId }))
+  on('session.compact', () => ({ messages: [{ role: 'user' as const, text: 'summary', toolUses: [] }] }))
+  const ask = async () => (await $.classic.UserPromptSubmit({ prompt: 'what is open', source: 'user' })).additionalContext
+  expect(await ask()).toEqual(['from beneath', WITH_FRAME])
+  expect(await ask()).toEqual(['from beneath'])
+  expect(await ask()).toEqual(['from beneath'])
+  await $.session.compact({ trigger: 'auto', agentId: 'a1', messages: [{ role: 'user', text: 'summary', toolUses: [] }] } as never)
+  expect(await ask()).toEqual(['from beneath'])
+  await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'summary', toolUses: [] }] } as never)
+  expect(await ask()).toEqual(['from beneath', WITH_FRAME])
+  expect(await ask()).toEqual(['from beneath'])
+  await $.session.end({ reason: 'clear', sessionId: 's1', resume: {} } as never)
+  expect(await ask()).toEqual(['from beneath', WITH_FRAME])
+  expect(w.fires().filter(f => f.check === 'reply-examples').length).toBe(3)
+})
+
+test('checks.reply-examples.every prompt, or any other value: every prompt, as with none', async ($, on) => {
+  engine(on, { config: { ...CONFIG, checks: { ...CONFIG.checks, 'reply-examples': { every: 'prompt' } } }, files: examples })
+  for (let i = 0; i < 3; i++) expect((await $.classic.UserPromptSubmit({ prompt: 'what is open' })).additionalContext).toEqual(['from beneath', WITH_FRAME])
 })
 
 test('no examples file, an empty one, or no replyExamples key: nothing added and no toast', async ($, on) => {
@@ -176,6 +208,38 @@ test('checks.<id>.off turns the correction, fan-out and mid-task notes off; fanO
   expect((await $.classic.UserPromptSubmit({ prompt: 'no, the other file', source: 'user' })).additionalContext).toEqual(['from beneath'])
   const r = await $.classic.UserPromptSubmit({ prompt: '1. draft the post\n2. update the deck', source: 'user' })
   expect(r.additionalContext).toEqual(['from beneath', fanOutGate(undefined, 'Keep total machine CPU under 90%.')])
+})
+
+test('checks.correction.mode log: detects and logs allow with a prompt excerpt, adds no note', async ($, on) => {
+  const w = engine(on, { config: { ...CONFIG, checks: { correction: { off: true, mode: 'log' } } } })
+  expect((await $.classic.UserPromptSubmit({ prompt: '<system-reminder>x</system-reminder>\nno,   the other\nfile', source: 'user' })).additionalContext).toEqual(['from beneath'])
+  expect((await $.classic.UserPromptSubmit({ prompt: 'add a filter to the people page', source: 'user' })).additionalContext).toEqual(['from beneath'])
+  const long = `I already told you ${'x'.repeat(300)}`
+  await $.classic.UserPromptSubmit({ prompt: long, source: 'user' })
+  const f = w.fires()
+  expect(f.map(x => [x.check, x.answer])).toEqual([['correction', 'allow'], ['correction', 'allow']])
+  expect(f[0]).toMatchObject({ mod: 'context', detail: 'no, the other file' })
+  expect(f[1].detail.length).toBe(120)
+  expect(f[1].detail.startsWith('I already told you xxx')).toBe(true)
+  expect(Object.keys(f[0]).sort()).toEqual(['answer', 'check', 'date', 'detail', 'machine', 'mod', 'platform'].concat(f[0].session ? ['session'] : []).sort())
+})
+
+test('checks.<id>.mode: off and on win over off; log mode works for fan-out and mid-task too; on mode logs warn with no detail', async ($, on) => {
+  const w = engine(on, { config: { ...CONFIG, checks: { correction: { off: true, mode: 'on' }, 'fan-out': { mode: 'log' }, 'mid-task': { mode: 'log' } } }, agents: ['running'] })
+  expect((await $.classic.UserPromptSubmit({ prompt: 'no, the other file', source: 'user' })).additionalContext).toEqual(['from beneath', CHECK])
+  expect((await $.classic.UserPromptSubmit({ prompt: '1. draft the post\n2. update the deck', source: 'user' })).additionalContext).toEqual(['from beneath'])
+  expect(w.fires().map(x => [x.check, x.answer, x.detail])).toEqual([
+    ['correction', 'warn', undefined],
+    ['mid-task', 'allow', 'no, the other file'],
+    ['fan-out', 'allow', '1. draft the post 2. update the deck'],
+    ['mid-task', 'allow', '1. draft the post 2. update the deck'],
+  ])
+})
+
+test('checks.<id>.mode off, or off true with no mode, logs nothing; a bad mode falls back to off true', async ($, on) => {
+  const w = engine(on, { config: { ...CONFIG, checks: { correction: { mode: 'off' }, 'fan-out': { off: true, mode: 'loud' } } } })
+  expect((await $.classic.UserPromptSubmit({ prompt: 'no, 1. draft the post\n2. update the deck', source: 'user' })).additionalContext).toEqual(['from beneath'])
+  expect(w.fires()).toEqual([])
 })
 
 test('checks.fan-out.off turns the fan-out note off', async ($, on) => {

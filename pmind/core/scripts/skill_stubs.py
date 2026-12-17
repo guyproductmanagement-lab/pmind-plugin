@@ -12,10 +12,14 @@ the Lessons file cell of the skill's row in COMPANY.md § Skill rules, then PERS
 (core/skills/_learn.md § Where a skill's files live), else core/skills/<name>/lessons.md. Claude Code finds
 project skills in .claude/skills/, so opening Claude Code in the brain folder is enough.
 A stub folder whose skill is gone is removed, only when its SKILL.md carries the generated line.
+With no company (COMPANY.md § Company, `- Name: none`), each skill the PERSONAL.md line
+`- Skills hidden with no company:` names in backticks gets `disable-model-invocation: true`: Claude Code
+keeps it out of the model's skill listing (no description in context) and `/<name>` still runs it.
+Fill the company name, or drop a name from that line, and run the script again to show it.
 Run it after adding, renaming or changing the description of a skill; selftest's structure row
 runs --check. Plain Python 3, standard library only. On Windows use py -3.
 """
-import argparse, pathlib, sys
+import argparse, pathlib, re, sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from install import front_matter, lessons_line, skill_lessons  # noqa: E402  (one parser for each)
@@ -31,11 +35,32 @@ def skills(root):
             if p.is_dir() and not p.name.startswith(("_", ".")) and (p / "SKILL.md").is_file()]
 
 
-def stub(skill_dir, lessons=None):
+def _read(path):
+    try:
+        return path.read_text("utf-8")
+    except OSError:
+        return ""
+
+
+def hidden(root):
+    """The skills PERSONAL.md's `- Skills hidden with no company:` line names in backticks, when
+    COMPANY.md § Company sets `- Name: none`; else none."""
+    company = _read(root / "company" / "COMPANY.md")
+    m = re.search(r"^##\s+Company\s*$(.*?)(?=^##\s|\Z)", company, re.M | re.S)
+    name = re.search(r"^\s*-\s*Name\s*:\s*(.*)$", m.group(1) if m else "", re.M)
+    if not name or name.group(1).strip().strip("`").lower() != "none":
+        return set()
+    line = re.search(r"^\s*-\s*Skills hidden with no company\s*:(.*)$",
+                     _read(root / "personal" / "PERSONAL.md"), re.M | re.I)
+    return set(re.findall(r"`([^`]+)`", line.group(1).split("(")[0])) if line else set()  # a note in parentheses names none
+
+
+def stub(skill_dir, lessons=None, hide=False):
     fm = front_matter((skill_dir / "SKILL.md").read_text("utf-8"))[0]
     name = skill_dir.name
     desc = " ".join((fm.get("description") or "").split())
-    return (f"---\nname: {name}\ndescription: >-\n  {desc}\n---\n\n"
+    return (f"---\nname: {name}\ndescription: >-\n  {desc}\n"
+            + ("disable-model-invocation: true\n" if hide else "") + "---\n\n"
             f"Read `core/skills/{name}/SKILL.md` in this brain and follow it; its links are relative to that file. "
             + lessons_line(lessons, f"core/skills/{name}/lessons.md") + "\n\n"
             + MARK.format(name=name) + "\n")
@@ -46,8 +71,9 @@ def plan(root):
     out = []
     want = {}
     lessons = skill_lessons(root)
+    hide = hidden(root)
     for s in skills(root):
-        want[s.name] = stub(s, lessons.get(s.name))
+        want[s.name] = stub(s, lessons.get(s.name), s.name in hide)
     base = root / ".claude" / "skills"
     for name, text in want.items():
         f = base / name / "SKILL.md"

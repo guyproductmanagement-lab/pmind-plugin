@@ -38,7 +38,7 @@ The rows of [`knowledge/org/recurring-reads.md`](../../knowledge/org/recurring-r
 - Open-items check: the [`whats-open`](../../core/skills/whats-open/SKILL.md) skill's steps 4, 5 and 10 on the waiting list; no chat search and no reply
 - Release notes: the [`release-notes`](../../core/skills/release-notes/SKILL.md) skill for the week. Competitor refresh: the [`competitors`](../../core/skills/competitors/SKILL.md) skill § B
 - Daily brief: [`/brief`](./brief.md), started after the other reads
-- Brain prune: runs in the session, not as an agent, since the owner picks. `py -3 <brain>/core/scripts/scores.py score`, then `py -3 <brain>/core/scripts/scores.py prune` (`python3` on Mac and Linux); show the owner the top candidates from the `drafts/` file it names as one list; archive only what they pick, per [`core/skills/_learn.md`](../../core/skills/_learn.md) § Monthly prune; then set the row's Last run to today
+- Brain prune: runs in the session, not as an agent, since the owner picks. `py -3 <brain>/core/scripts/scores.py score`, then `py -3 <brain>/core/scripts/scores.py prune` (`python3` on Mac and Linux); show the owner the top candidates from the `drafts/` file it names as one list, with the newest `drafts/*-corrections.md` (the corrections job's picks: `Recurred:` dates, lessons, new rules) beside it when one exists; apply the corrections picks they name with `corrections.py apply <draft> --pick <numbers>`, and archive only what they pick, per [`core/skills/_learn.md`](../../core/skills/_learn.md) § Monthly prune. `prune` sets the row's Last run itself; `startup.py` names this row as "runs in the session"
 - Every read: dates and IDs per [`core/rules/dates-and-ids.md`](../../core/rules/dates-and-ids.md); items with no home parked per [`core/rules/unclear-items.md`](../../core/rules/unclear-items.md); read only on chat, tickets and transcripts, never post, react or edit
 
 ```text
@@ -75,4 +75,4 @@ Report one line: receipts compared, edits logged, skipped and why, and each rece
 
 ## Learn and improve
 
-Lessons: the lessons file in this command's Skill rules row (COMPANY.md or PERSONAL.md § Skill rules), else `<brain>/.claude/commands/lessons/load.md`. Loop: [`core/skills/_learn.md`](../../core/skills/_learn.md).
+Lessons: the lessons file in this command's Skill rules row (COMPANY.md or PERSONAL.md § Skill rules), else `<brain>/.claude/commands/lessons/load.md`. Loop: [`core/skills/_learn.md`](../../core/skills/_learn.md); record the lessons read per its § Where a skill's files live.

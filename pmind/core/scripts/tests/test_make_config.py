@@ -754,6 +754,7 @@ LAYERED_PERSONAL_SETTINGS = LAYERED_PERSONAL.replace(
 | --- | --- | --- |
 | bullet-words | Patterns | `\bgrid (?:cell\|row)s?\b`, `\bledger\b` |
 | correction | Off | `yes` |
+| mid-task | Mode | `log` |
 """
 
 
@@ -791,16 +792,18 @@ class NewKeysTest(unittest.TestCase):
         self.assertTrue(re.search(c["checks"]["bullet-words"]["patterns"][0], "a grid cell"))
         self.assertEqual(c["checks"]["em-dash-home"], {"rule": "layers/company/CLAUDE.md § Writing"})
         self.assertEqual(c["checks"]["correction"], {"off": True}, "Off needs no rule")
+        self.assertEqual(c["checks"]["mid-task"], {"mode": "log"}, "Mode is one plain value and needs no rule")
         self.assertEqual(problems, [])
 
     def test_check_settings_problems(self):
         company = LAYERED_COMPANY_SETTINGS.replace("CLAUDE.md § Writing", "CLAUDE.md § Gone")
         company += "| em-dash | Rule | `layers/company/CLAUDE.md § Writing` |\n"
-        personal = LAYERED_PERSONAL_SETTINGS + "| orphan | Patterns | `x` |\n"
+        personal = LAYERED_PERSONAL_SETTINGS + "| orphan | Patterns | `x` |\n| fan-out | Mode | `loud` |\n"
         _, problems = self.build(self.brain(company, personal))
         self.assertTrue(any("has no heading 'Gone'" in p for p in problems), problems)
         self.assertTrue(any("check em-dash has two rules" in p for p in problems), problems)
         self.assertTrue(any("check orphan has settings" in p for p in problems), problems)
+        self.assertTrue(any("check fan-out: layers/person/PERSONAL.md § Check settings Mode is 'loud'" in p for p in problems), problems)
 
     def test_check_settings_rule_in_code_or_a_table_row(self):
         company = LAYERED_COMPANY_SETTINGS + ("| zsh-glob | Rule | `core/mods/fix/hooks/rules.ts § zsh-glob` |\n"

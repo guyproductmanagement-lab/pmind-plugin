@@ -1,7 +1,7 @@
 import type { EngineInterface, Register } from 'claude-code'
 import { checkRule, hintIfMissing, loadConfig, norm, relToBrain, section, type Loaded } from './shared/brain-config'
 import { fire, type FireAnswer } from './shared/fires'
-import { isCorrection, isOwnerPrompt } from './shared/correction'
+import { isCorrection, isOwnerPrompt, ownerWords } from './shared/correction'
 import { chain } from './shared/combine'
 import { isMultiPartWork } from './multi-part'
 import { bodyOf, folderNote, forget, globBase, loadRules, loopOf, matches, note, reserve, rulesRootsOf, touchedPath, type Rule } from './loader'
@@ -17,8 +17,11 @@ import {
   changedUnderMe,
   correctionCheck,
   fanOutGate,
+  lengthNote,
+  openNote,
   replyExamplesContext,
 } from './texts'
+import { excerpt, openFault, pageOpen, replyWords, wordCut } from './watch'
 
 // The context mod: what the model reads, never what it may do. Denies are the gate's.
 //   tool.call            the loader (loader.ts), solo-watch (solo.ts), the rules folders an Agent
@@ -27,6 +30,8 @@ import {
 //   classic.UserPromptSubmit  fan-out gate on a multi-part ask, correction check, mid-task note,
 //                        the gate picker, reply examples
 //   classic.PreToolUse   the publish check (publish.ts): asks on a first publish or a sharing change
+//   classic.Stop         reply-length (watch.ts): a main-thread reply past the word cut
+//   tool.call also runs open-unasked (watch.ts): a page opened the owner did not ask for
 //   classic.SessionStart the gate picker (gates.ts). The brain pull, top recurring rules and the
 //                        brain's commits are core/scripts/startup.py's, the brain's SessionStart hook
 // Never blocks, except solo-watch's one deny at twice the threshold when fanOut.block is on, and
@@ -51,8 +56,84 @@ function log($: Any$, l: Loaded, check: string, answer: FireAnswer, detail?: str
 
 const cfg = (l: Loaded) => l.config as Record<string, unknown>
 
-/** A prompt note the owner turned off: config checks.<id>.off is true. */
-export const checkOff = (config: Record<string, unknown>, id: string): boolean => section(section(config, 'checks'), id).off === true
+/** How a prompt note runs: config checks.<id>.mode, "on" (detect, add the note, log warn), "log"
+ *  (detect and log allow with a prompt excerpt, add no note) or "off" (nothing). A mode set wins;
+ *  with none, checks.<id>.off true is "off", else `fallback` ("on" for the prompt notes; "off" for
+ *  open-unasked and reply-length, which run only once a brain sets their mode). */
+export type CheckMode = 'on' | 'log' | 'off'
+export const checkMode = (config: Record<string, unknown>, id: string, fallback: CheckMode = 'on'): CheckMode => {
+  const s = section(section(config, 'checks'), id)
+  if (s.mode === 'on' || s.mode === 'log' || s.mode === 'off') return s.mode
+  return s.off === true ? 'off' : fallback
+}
+
+// The owner's latest prompt, for open-unasked; reply-length notes owed to the next prompt (on mode).
+let ownerLast: string | undefined
+let lengthOwed: string[] = []
+
+/** Test reset. */
+export function resetWatch(): void {
+  ownerLast = undefined
+  lengthOwed = []
+}
+
+/** open-unasked, after a call that ran: in log mode one allow fire with the call and the owner's
+ *  words; in on mode a warn fire and the note. Returns the note to add, if any. */
+async function openCheck($: Any$, l: Loaded, call: Record<string, unknown>): Promise<string | undefined> {
+  const mode = checkMode(cfg(l), CHECK.openUnasked, 'off')
+  if (mode === 'off') return undefined
+  const o = pageOpen(call)
+  if (o === undefined) return undefined
+  const fault = openFault(o, ownerLast === undefined ? undefined : ownerWords(ownerLast))
+  if (fault === undefined) return undefined
+  const detail = `${fault}: ${o.what} | owner: ${promptExcerpt(ownerLast) || '(no prompt)'}`
+  if (mode === 'log') {
+    await log($, l, CHECK.openUnasked, 'allow', detail)
+    return undefined
+  }
+  await log($, l, CHECK.openUnasked, 'warn', detail)
+  return openNote(o.what, fault, checkRule(cfg(l), CHECK.openUnasked))
+}
+
+/** reply-length at Stop, main thread only: a reply past checks.reply-length.words. Log mode: one
+ *  allow fire with the count and the reply's start; on mode: a warn fire and a note on the next prompt. */
+export async function lengthStop($: Any$, e: any, next: any) {
+  const r = await next(e)
+  if (e?.agent_id !== undefined || typeof e?.last_assistant_message !== 'string') return r
+  const l = await loadConfig($)
+  if (!l || !acts(l)) return r
+  const mode = checkMode(cfg(l), CHECK.replyLength, 'off')
+  if (mode === 'off') return r
+  const words = replyWords(e.last_assistant_message)
+  const limit = wordCut(cfg(l))
+  if (words <= limit) return r
+  const detail = `${words} words, cut ${limit} | ${excerpt(e.last_assistant_message, 100)}`
+  await log($, l, CHECK.replyLength, mode === 'log' ? 'allow' : 'warn', detail)
+  if (mode === 'on') lengthOwed.push(lengthNote(words, limit, checkRule(cfg(l), CHECK.replyLength)))
+  return r
+}
+
+/** A prompt note the owner turned off: checkMode is "off". */
+export const checkOff = (config: Record<string, unknown>, id: string): boolean => checkMode(config, id) === 'off'
+
+/** The fire detail in log mode: the owner's words, one line, at most 120 characters. */
+export const promptExcerpt = (prompt: string | undefined): string => {
+  const t = ownerWords(prompt ?? '').replace(/\s+/g, ' ').trim()
+  return t.length <= 120 ? t : `${t.slice(0, 119)}\u2026`
+}
+
+/** One prompt note: in "on" mode add the text and log warn; in "log" mode log allow with the
+ *  excerpt and add nothing; "off" or no match, nothing. */
+async function promptNote($: Any$, l: Loaded, id: string, matched: () => boolean | Promise<boolean>, text: () => string, prompt: string | undefined, add: string[]): Promise<void> {
+  const mode = checkMode(cfg(l), id)
+  if (mode === 'off' || !(await matched())) return
+  if (mode === 'log') {
+    await log($, l, id, 'allow', promptExcerpt(prompt))
+    return
+  }
+  add.push(text())
+  await log($, l, id, 'warn')
+}
 
 const stringAt = (config: Record<string, unknown>, key: string): string | undefined => {
   const v = config[key]
@@ -144,8 +225,8 @@ export async function contextToolCall($: Any$, e: any, next: any) {
     return r
   }
 
-  // Solo-watch counts main-thread calls in sessions it acts in.
-  if (main && l && acts(l)) {
+  // Solo-watch counts main-thread calls in sessions it acts in, unless checks.solo-watch is off.
+  if (main && l && acts(l) && !checkOff(cfg(l), CHECK.soloWatch)) {
     const step = countCall($, settings(cfg(l)))
     if (step.kind === 'deny') {
       await log($, l, CHECK.soloWatch, 'block', tool)
@@ -168,6 +249,14 @@ export async function contextToolCall($: Any$, e: any, next: any) {
     add.push(...(await changedAdds($, l, call, r)))
   } catch {
     // nothing added
+  }
+  try {
+    if (l && acts(l) && r.deny === undefined && r.isError !== true) {
+      const n = await openCheck($, l, call)
+      if (n !== undefined) add.push(n)
+    }
+  } catch {
+    // the open check never blocks
   }
   if (main && r.deny === undefined && hasPending()) add.push(takePending()!)
   return withContext(r, add)
@@ -192,30 +281,33 @@ async function addGate($: Any$, l: Loaded, add: string[]): Promise<void> {
   await log($, l, CHECK.gatePicker, 'warn', g.id)
 }
 
+/** When the reply examples ride along: config checks.reply-examples.every, "prompt" (the default:
+ *  every prompt of the owner's) or "session" (the first prompt of a session, and again after a
+ *  /clear or a compaction of the main thread, which forget what was shown). */
+export const examplesEvery = (config: Record<string, unknown>): 'prompt' | 'session' => {
+  const v = section(section(config, 'checks'), CHECK.replyExamples).every
+  const one = Array.isArray(v) ? v[0] : v
+  return typeof one === 'string' && one.trim().toLowerCase() === 'session' ? 'session' : 'prompt'
+}
+
 export async function promptSubmit($: Any$, e: any, next: any) {
   const r = await next(e)
   if (!isOwnerPrompt(e)) return r
+  if (e.agent_id === undefined) ownerLast = typeof e.prompt === 'string' ? e.prompt : undefined
   const l = await loadConfig($)
   if (!l || !acts(l)) return r
   const c = cfg(l)
-  const add: string[] = []
-  if (!checkOff(c, CHECK.fanOut) && isMultiPartWork(e.prompt ?? '')) {
-    const limit = section(c, 'fanOut').limit
-    add.push(fanOutGate(checkRule(c, CHECK.fanOut), typeof limit === 'string' ? limit : undefined))
-    await log($, l, CHECK.fanOut, 'warn')
-  }
-  if (!checkOff(c, CHECK.correction) && isCorrection(e.prompt)) {
-    add.push(correctionCheck(stringAt(c, 'rulesIndex')))
-    await log($, l, CHECK.correction, 'warn')
-  }
-  if (!checkOff(c, CHECK.midTask) && (await agentsRunning($))) {
-    add.push(midTaskAsk(section(c, 'autonomy').newIdea))
-    await log($, l, CHECK.midTask, 'warn')
-  }
+  const add: string[] = lengthOwed
+  lengthOwed = []
+  const limit = section(c, 'fanOut').limit
+  await promptNote($, l, CHECK.fanOut, () => isMultiPartWork(e.prompt ?? ''), () => fanOutGate(checkRule(c, CHECK.fanOut), typeof limit === 'string' ? limit : undefined), e.prompt, add)
+  await promptNote($, l, CHECK.correction, () => isCorrection(e.prompt), () => correctionCheck(stringAt(c, 'rulesIndex')), e.prompt, add)
+  await promptNote($, l, CHECK.midTask, () => agentsRunning($), () => midTaskAsk(section(c, 'autonomy').newIdea), e.prompt, add)
   await addGate($, l, add)
-  const examples = await readBrainFile($, l, stringAt(c, 'replyExamples'))
+  const examplesPath = stringAt(c, 'replyExamples')
+  const examples = await readBrainFile($, l, examplesPath)
   const ex = examples === undefined ? undefined : replyExamplesContext(bodyOf(examples))
-  if (ex !== undefined) {
+  if (ex !== undefined && (examplesEvery(c) === 'prompt' || (await reserve($, 'main', [{ path: `${CHECK.replyExamples}:${examplesPath}` }])).length)) {
     add.push(ex)
     await log($, l, CHECK.replyExamples, 'allow')
   }
@@ -305,4 +397,6 @@ export const register: Register = on => {
   on('classic.PreToolUse', ($, e, next) => publishPreToolUse($, e, next)).catch(($, e, next) => next(e))
 
   on('classic.SubagentStart', ($, e, next) => subagentStart($, e, next)).catch(($, e, next) => next(e))
+
+  on('classic.Stop', ($, e, next) => lengthStop($, e, next)).catch(($, e, next) => next(e))
 }

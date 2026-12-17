@@ -21,6 +21,8 @@ again on demand. Its stdout becomes Claude's context at the start of the session
 - the config: core/scripts/make_config.py --check, and a rebuild when it is stale or missing
 - machine sync, only when PERSONAL.md § Machine sync names a sync repo
 - the recurring reads due today, from knowledge/org/recurring-reads.md and PERSONAL.md § Cadence settings
+- one line when the context mod logged CORRECTIONS_DUE or more `correction` fire lines since the newest
+  drafts/*-corrections*.md (none: the last 30 days), so the owner knows the monthly corrections pass has input
 - the top 5 rules by their `Recurred:` dates (config rulesRoots), and the brain's commits since
   yesterday (git log --since=yesterday --oneline, 40 lines, config commits.skip left out); these two
   also print after /clear and a compaction
@@ -40,6 +42,7 @@ CONFIG_S = 20    # make_config.py --check, then the rebuild
 PERIODS = {"daily": 1, "weekly": 7, "monthly": 30}
 PLACEHOLDER = re.compile(r"<[^>]*>")
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+CORRECTIONS_DUE = 10   # correction fire lines since the last corrections draft that earn the startup line
 
 
 # ---------- small readers ----------
@@ -306,10 +309,16 @@ def turned_on(brain):
     return on.lower()
 
 
+# Rows that run in the session, not as a background agent: the owner picks from what they print. Each script
+# stamps its own row's Last run (core/scripts/scores.py prune for Brain prune).
+IN_SESSION = {"brain prune": "py -3 core/scripts/scores.py prune (python3 on Mac and Linux); it stamps the row's "
+                             "Last run. Show the owner the top candidates of the drafts/ file it names as one list"}
+
+
 def due_reads(brain, today):
-    """(due lines, runner lines)."""
+    """(due lines, runner lines, in-session lines)."""
     on = turned_on(brain)
-    due, runners = [], []
+    due, runners, session = [], [], []
     for name, cell, last in read_rows(brain):
         if not name or name.lower() not in on:
             continue
@@ -325,7 +334,9 @@ def due_reads(brain, today):
         if age is not None and age < period:
             continue
         since = f"last run {last_day}" if last_day else "never run"
-        if runner and not unset(runner.group(1)):
+        if name.lower() in IN_SESSION:
+            session.append(f"{name} ({since}): runs in the session, not as an agent: {IN_SESSION[name.lower()]}")
+        elif runner and not unset(runner.group(1)):
             runners.append(f"{name} ({since}): its runner, {runner.group(1).strip()}, missed a run; "
                            "start the runner, never read it in the session")
         else:
@@ -333,7 +344,65 @@ def due_reads(brain, today):
     # The daily brief runs the chat sweep (/brief § Chat sweep): Chat mentions waits for it that day.
     if any(x.lower().startswith("daily brief") for x in due + runners):
         due = [x for x in due if not x.lower().startswith("chat mentions")]
-    return due, runners
+    return due, runners, session
+
+
+# ---------- correction fire lines since the last corrections draft ----------
+
+def fire_dirs(brain, config):
+    """The configured fires dir (config fires.dir, else .pm-brain/mod-fires) and <claude dir>/mod-fires, as
+    core/scripts/scores.py reads them."""
+    d = str(obj(config.get("fires")).get("dir") or "")
+    if d == "~" or d.startswith(("~/", "~\\")):
+        p = pathlib.Path(os.path.expanduser(d))
+    else:
+        p = pathlib.Path(d) if d else brain / ".pm-brain" / "mod-fires"
+        if not p.is_absolute():
+            p = brain / p
+    out = [p]
+    try:
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+        sys.dont_write_bytecode = True   # startup writes nothing outside its own files, no __pycache__
+        import claude_config
+        q = claude_config.claude_dir() / "mod-fires"
+        if q.resolve() != p.resolve():
+            out.append(q)
+    except Exception:  # noqa: BLE001  no Claude folder: the brain's own log only
+        pass
+    return out
+
+
+def corrections_line(brain, config, today):
+    """One line when CORRECTIONS_DUE or more correction fire lines (context mod, any answer but off) are dated
+    after the newest corrections draft, else None."""
+    drafts = sorted(DATE.match(f.name).group(0) for f in (brain / "drafts").glob("*-corrections*.md")
+                    if DATE.match(f.name))
+    since = drafts[-1] if drafts else (today - datetime.timedelta(days=30)).isoformat()
+    months = {since[:7], today.isoformat()[:7]}
+    y, m = int(since[:4]), int(since[5:7])
+    while f"{y:04d}-{m:02d}" < today.isoformat()[:7]:
+        months.add(f"{y:04d}-{m:02d}")
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    seen, n = set(), 0
+    for d in fire_dirs(brain, config):
+        for month in months:
+            for line in read(d / f"{month}.jsonl").split("\n"):
+                if '"correction"' not in line or line in seen:
+                    continue
+                seen.add(line)
+                try:
+                    f = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(f, dict):
+                    continue
+                when = str(f.get("date") or f.get("ts") or "")[:10]
+                if (f.get("mod") == "context" and f.get("check") == "correction"
+                        and f.get("answer", f.get("result")) in ("allow", "warn") and since < when <= today.isoformat()):
+                    n += 1
+    if n < CORRECTIONS_DUE:
+        return None
+    return f"{n} corrections logged since {since}; the monthly corrections pass will read them"
 
 
 # ---------- copies outside the brain, after the move into core/ ----------
@@ -603,14 +672,21 @@ def build(brain, source, offline, today):
     except Exception as e:  # noqa: BLE001
         failed.append(f"FAILED: check of the copies in ~/.claude: {e}")
     try:
-        due, runners = due_reads(brain, today)
+        due, runners, session = due_reads(brain, today)
     except Exception as e:  # noqa: BLE001
-        due, runners = [], []
+        due, runners, session = [], [], []
         failed.append(f"FAILED: recurring reads: {e}")
     if due:
         notes.append("Recurring reads due today: " + "; ".join(due) + ". Start each now as its own background research "
                      "agent, briefed with its row name per .claude/commands/load.md § Recurring reads; do not wait for them.")
     notes.extend(f"Recurring read overdue: {r}" for r in runners)
+    notes.extend(f"Recurring read due today: {r}" for r in session)
+    try:
+        c = corrections_line(brain, obj(read_json(brain / "brain.config.json")), today)
+    except Exception as e:  # noqa: BLE001
+        c = f"FAILED: correction fire lines: {e}"
+    if c:
+        (failed if c.startswith("FAILED") else notes).append(c)
     lines += failed + notes + lists
     lines.append("Then give the orientation, short: FAILED lines first, then the new-version line if any, then what is "
                  "open and due today (INDEX.md threads by urgency, knowledge/org/waiting-on-owner.md, pending decisions "

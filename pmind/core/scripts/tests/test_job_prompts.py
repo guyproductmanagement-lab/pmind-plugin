@@ -92,13 +92,41 @@ class JobPromptTest(unittest.TestCase):
         allowed = [t.strip() for t in fm["allowed-tools"].split(",")]
         for tool in allowed:
             if tool.startswith("Bash"):
-                self.assertIn("core/scripts/scores.py", tool)
+                self.assertRegex(tool, r"core/scripts/(scores\.py (score|prune)|progress\.py build)\)$")
+        self.assertIn("Bash(py -3 core/scripts/progress.py build)", allowed)  # the monthly local progress page
         self.assertNotIn("Write", allowed)
         self.assertNotIn("Edit", allowed)
         self.assertIn("drafts/@TODAY@-prune.md", body)
         self.assertIn("knowledge/org/scores.md", body)
         self.assertIn("already run today", body)
         self.assertIn("| Brain prune | monthly |", (ENGINE / "knowledge/org/recurring-reads.md").read_text(encoding="utf-8"))
+
+    def test_corrections_job_checks_recorded_and_task_only(self):
+        fm, body = front_matter(PROMPTS / "corrections.md")
+        shell = [t.strip() for t in fm["allowed-tools"].split(",") if t.strip().startswith("Bash")]
+        self.assertTrue(shell and all("core/scripts/corrections.py export" in t for t in shell))
+        self.assertIn("drafts/@TODAY@-corrections.md", body)
+        self.assertIn("already run today", body)
+        # the script hands the judge what each home already holds, and the judge checks it before a date
+        self.assertIn("local/corrections-homes.json", body)
+        self.assertIn("`recorded`", body)
+        self.assertIn("Already recorded, not picks", body)
+        # long messages are quoted by their excerpt, not their first characters
+        self.assertIn("`excerpt`", body)
+        # an explicit test for task-only corrections, and contrast pairs for the known wrong homes
+        self.assertIn("LASTING OR TASK ONLY", body)
+        self.assertIn("very generic titles", body)
+        self.assertIn("Confirmation, not a correction", body)
+        self.assertIn("Real data, not invented", body)
+        # every lesson pick is a complete line: the skill step by number and name, his words, the rule, the counters
+        self.assertIn("`<date> | <step> | <his words verbatim> | <rule it implies> | count 1 helpful 0 harmful 0 last <date>`", body)
+        self.assertIn("by number and name as that skill's SKILL.md", body)
+        self.assertNotIn("in the _learn.md format", body)
+        # the pick forms are the ones corrections.py apply reads
+        self.assertIn("corrections.py apply", body)
+        for form in ("Add `Recurred: <date>, <date>` to <file> § <heading>", "New lesson in `<lessons file>`: `<the complete lesson line>`",
+                     "New rule? <the rule in one plain line>"):
+            self.assertIn(form, body)
 
     def test_readme_lists_every_shipped_job(self):
         readme = (JOBS / "README.md").read_text(encoding="utf-8")
