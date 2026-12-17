@@ -5,6 +5,8 @@
 #                                      rules, loader (every rules folder loads), carry check,
 #                                      near-duplicate rules (warns), cites and paths
 #   bash core/scripts/selftest.sh --evals   also the skill regression evals (calls the model, costs money)
+#   bash core/scripts/selftest.sh --baseline   also the skill baselines against plain Claude (calls the
+#                                      model, costs money; outputs in core/evals/results/baseline)
 #   bash core/scripts/selftest.sh --share   before a copy leaves the machine: leak hits in your own
 #                                      folders and on your own name fail instead of warn
 #   bash core/scripts/selftest.sh --inbox DIR   the rules check also covers the session memory
@@ -36,6 +38,7 @@ cd "$ROOT" || exit 1
 export PYTHONIOENCODING=utf-8
 
 RUN_EVALS=0
+RUN_BASELINE=0
 SHARE=()
 INBOX=()
 BRAIN=""
@@ -44,12 +47,13 @@ COMPANY=company
 while [ $# -gt 0 ]; do
   case "$1" in
     --evals) RUN_EVALS=1 ;;
+    --baseline) RUN_BASELINE=1 ;;
     --share) SHARE=(--share) ;;
     --inbox) [ $# -ge 2 ] || { echo "--inbox needs a folder" >&2; exit 2; }; INBOX=(--inbox "$2"); shift ;;
     --brain) [ $# -ge 2 ] || { echo "--brain needs a folder" >&2; exit 2; }; BRAIN="$2"; shift ;;
     --person) [ $# -ge 2 ] || { echo "--person needs a folder" >&2; exit 2; }; PERSON="$2"; shift ;;
     --company) [ $# -ge 2 ] || { echo "--company needs a folder" >&2; exit 2; }; COMPANY="$2"; shift ;;
-    -h|--help) sed -n 2,32p "$ROOT/core/scripts/selftest.sh"; exit 0 ;;
+    -h|--help) sed -n 2,34p "$ROOT/core/scripts/selftest.sh"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
@@ -189,6 +193,15 @@ else
     fi
   else
     ROWS+=("$(printf '%-12s %-5s %7s %s' evals SKIP - 'costs money; run with --evals')")
+  fi
+  if [ "$RUN_BASELINE" = 1 ]; then
+    if command -v claude >/dev/null 2>&1; then
+      step baseline "${PY[@]}" core/scripts/baseline.py all --out core/evals/results/baseline
+    else
+      ROWS+=("$(printf '%-12s %-5s %7s %s' baseline SKIP - 'claude CLI not on PATH; the baselines run the model through it')")
+    fi
+  else
+    ROWS+=("$(printf '%-12s %-5s %7s %s' baseline SKIP - 'costs money; run with --baseline')")
   fi
 fi
 

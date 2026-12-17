@@ -30,7 +30,8 @@ one table per kind (item | uses | helpful | harmful | last used | verdict), wors
 CHECK_MAX_DAYS days. --json also prints the scores as JSON.
 
 prune runs score (so it writes the scoreboard too), then drafts/<today>-prune.md: one ranked list,
-keeps breaking (first, with its dates: needs a check or a sharper rule), harmful, stale, unused, near-duplicate rule lines (near_dup.py), lesson merges (lesson lines of every
+keeps breaking (first, with its dates: needs a check or a sharper rule), harmful, stale, unused, skills that do not
+beat plain Claude (knowledge/org/baseline.md, from baseline.py; the owner keeps, changes or cuts), near-duplicate rule lines (near_dup.py), lesson merges (lesson lines of every
 lessons file, same file or not, whose rules are one rule: the survivor and the summed counts), dead cites
 (check_cites.py, plus files a lesson line names that no longer exist), ready to promote; each line is what | evidence | proposed action. It moves, archives and deletes nothing: the
 owner picks, and archiving follows .claude/rules/drafts-and-archiving.md. Then it sets the Last run cell of the
@@ -105,6 +106,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE / "checks"))
 
 import startup  # noqa: E402  (section, field, front matter, rules roots: one reader of each)
+import baseline  # noqa: E402  (the skill-baseline board: skills that do not beat plain Claude)
 
 STALE_DAYS = 60          # PERSONAL.md § Cadence settings "Prune stale after: <N> days" overrides
 LESSON_STALE_DAYS = 90   # a count-1 lesson not in skill, older than this, is stale
@@ -1049,6 +1051,10 @@ def prune_text(b: Brain, res: dict) -> str:
     for v in ("keeps breaking", "harmful", "stale", "unused"):
         for i in sorted([i for i in items if base(i["verdict"]) == v], key=rank):
             add(f"{v}: {i['section']}: {i['item']}", f"{i['why']}; {i['where']}", i["action"] or "keep")
+    for skill, date, won, tied, lost in baseline.failing_skills(b.root):
+        add(f"does not beat plain Claude: skill {skill}",
+            f"baseline {date}: won {won}, tied {tied}, lost {lost} against plain Claude; {baseline.BOARD_REL}",
+            "owner: keep, change or cut the skill; never cut automatically")
     pairs, note1 = near_dups(b)
     for score_, fa, la, fc, lc in pairs[:NEAR_DUP_MAX]:
         keep, point = merge_target(fa, fc)
@@ -1073,7 +1079,8 @@ def prune_text(b: Brain, res: dict) -> str:
         add(f"promote: {i['item']}", f"{i['why']}; {i['where']}", i["action"])
     head = [f"# Prune candidates {b.today.isoformat()}", "",
             f"From `core/scripts/scores.py prune`, scoreboard {SCORES_REL} of the same run. Ranked: keeps breaking, harmful, stale, "
-            "unused, near-duplicates, lesson merges, dead cites, ready to promote. Each line: what | evidence | proposed action.", ""]
+            "unused, skills that do not beat plain Claude, near-duplicates, lesson merges, dead cites, ready to promote. "
+            "Each line: what | evidence | proposed action.", ""]
     extra = []
     if len(pairs) > NEAR_DUP_MAX:
         extra.append(f"{len(pairs) - NEAR_DUP_MAX} more near-duplicate pairs: run core/scripts/near_dup.py.")

@@ -15,7 +15,8 @@ LIMITS
 - The scripts write the only files this job may change: knowledge/org/scores.md, drafts/@TODAY@-prune.md, and the local progress page outside the repo (PERSONAL.md § Cadence settings, `Progress page:`; progress.py prints its path)
 - Write and edit nothing yourself
 - Move, archive or delete nothing; the owner picks from the list at the next /load
+- A skill the list marks "does not beat plain Claude" (knowledge/org/baseline.md) is the owner's keep, change or cut; never cut, edit or disable it yourself
 - No posts, sends, ticket changes or commits
 - If drafts/@TODAY@-prune.md already exists, stop and reply "already run today"
 
-When done, reply with one line: the draft's path, how many candidates it lists per kind (harmful, stale, unused, near-duplicates, dead cites, promote), and the progress page's path. A command failed: its exit code and last error line instead.
+When done, reply with one line: the draft's path, how many candidates it lists per kind (harmful, stale, unused, does not beat plain Claude, near-duplicates, dead cites, promote), and the progress page's path. A command failed: its exit code and last error line instead.

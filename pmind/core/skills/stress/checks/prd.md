@@ -26,7 +26,7 @@ Starter order, not yet ranked by sources. Once retros are read, order by how man
    Source: starter check
 8. Outcome is one deliverable, not a list of tickets
    Source: starter check
-9. The use case was checked with the customer-facing team before handoff; the "Checked with" line is enough
+9. The "Checked with" line is present and filled (a team and a date, or "bet, not checked", as the template gives). A missing or empty line is the hole; never ask whether the use case was confirmed, whether customers want it, or whether the project is a bet
    Source: starter check. Not run on a bet project (the Why section says it is a bet)
 
 Ready to start: every check passes.

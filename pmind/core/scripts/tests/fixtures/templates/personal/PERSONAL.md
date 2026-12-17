@@ -278,7 +278,7 @@ Act and tell.
 - Automatic commit subjects: <`^regex`, `^regex` / none>
 <!-- Commits the machine makes on its own, left out of the session-start commit list. Matched on the subject. -->
 - Push after commit: to origin when it exists
-<!-- to origin when it exists (default, /save). only on ask: commit, and push only when the owner asks in that message. -->
+<!-- only on ask (default): commit, and push only when the owner asks. to origin when it exists: /save and /load push to origin after each commit. -->
 
 ## Check settings
 

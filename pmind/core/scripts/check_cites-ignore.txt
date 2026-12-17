@@ -12,3 +12,5 @@ core/scripts/README.md: path: .pm-brain/install.json # written at deploy, so abs
 *: path: knowledge/org/scores.md  # generated: core/scripts/scores.py score writes it on its first run
 *: path: knowledge/org/scores-history.md  # generated: core/scripts/scores.py score appends to it
 *: path: local/corrections-export.jsonl # git-ignored, written by corrections.py export at run time
+*: path: knowledge/org/baseline.md  # generated: core/scripts/baseline.py judge writes it
+*: path: knowledge/org/baseline.jsonl  # generated: core/scripts/baseline.py judge appends to it

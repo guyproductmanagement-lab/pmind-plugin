@@ -1,0 +1,750 @@
+#!/usr/bin/env python3
+"""Skill baselines: does a brain skill beat plain Claude on a fixed test?
+
+Usage:
+  baseline.py plan <skill>                         print each task's two commands and prompts; run nothing (free)
+  baseline.py run <skill> --out DIR [--task ID] [--arm A|B] [--date YYYY-MM-DD] [--sample K]
+  baseline.py judge <skill> --out DIR [--task ID] [--date YYYY-MM-DD] [--seed N] [--samples N]
+  baseline.py compare <skill> --task ID --new DIR --old DIR --out FILE [--seed N]
+  baseline.py all --out DIR [--date YYYY-MM-DD]    run, then judge, every skill with a tasks.json
+  baseline.py skills                               list the skills that have tasks
+
+Tasks: core/evals/baseline/<skill>/tasks.json, 3 tasks with fixtures and a rubric, frozen in git before
+any run (core/evals/baseline/README.md). A rubric change never edits that file: it adds tasks.v2.json
+(v3, ...) with a "why" field, and the highest version is the one used; its "version" goes in every
+judge record.
+
+Samples: --sample K (run) writes arm folder A, B for K=1 and A2, B2 for K=2. judge --samples N judges
+each pair A<k> against B<k> in both orders (judge.json, judge-2.json, ...); the task's winner is the arm
+that won more pairs, else a tie.
+
+compare: the same blind judge, both orders, on two A outputs of one task (old and new engine), to check
+a fix on its own. Writes FILE as JSON; touches no board.
+
+run: each task twice with headless `claude -p`, each in a fresh work folder under DIR/work/ (kept, never
+deleted):
+  A  the brain: a copy of this repo's working tree (git ls-files, without core/evals/ and .git), with the
+     fixtures under task/, project settings only (--setting-sources project: the brain's skills, commands,
+     agents and hooks), no MCP server. The prompt starts with the skill's invoke text (/stress ...).
+  B  plain: an empty folder holding only task/, --safe-mode --setting-sources "" --strict-mcp-config, so no
+     CLAUDE.md, user or project settings, plugins, skills, hooks or MCP server load. The run's init event is
+     checked: no brain skill or command, no plugin but the built-in ones, no MCP server; a tool call that
+     names this repo's path fails the check too. A failed check fails the run.
+Both arms: --model claude-opus-5-5 and availableModels Opus only (subagents too), bypassPermissions (the folder is a throwaway copy), stream-json. Tasks
+with "git" get a repo with one base commit; "remote" adds a local bare repo as origin, so a push shows.
+Outputs: DIR/runs/<date>/<skill>/<task>/<arm>/ stream.jsonl, output.md (what the judge reads: every
+assistant message, the tool calls, measured facts, changed files), meta.json.
+
+judge: a blind judge (claude -p, Opus, no tools, no settings) gets both outputs as X and Y in random
+order, the task and the rubric, and returns per-check pass or fail for each and a winner or tie. It runs
+twice, the second time with the order swapped; a task where the two judgments disagree counts as a tie.
+Then it unblinds, writes judge.json per task, appends to knowledge/org/baseline.jsonl and sets the skill's
+row in knowledge/org/baseline.md: date, won, tied, lost, verdict. The skill beats plain Claude when it
+wins 2 of 3 tasks or more; else the verdict is "does not beat plain Claude", which the monthly prune
+lists for the owner (core/scripts/scores.py prune). Nothing is cut automatically.
+
+Exit codes: 0 done, 1 a run or judgment failed, 2 bad usage.
+"""
+import datetime as dt
+import difflib
+import hashlib
+import json
+import os
+import pathlib
+import random
+import re
+import shutil
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+TASKS = ROOT / "core" / "evals" / "baseline"
+BOARD_REL = "knowledge/org/baseline.md"
+LOG_REL = "knowledge/org/baseline.jsonl"
+MODEL = "claude-opus-5-5"
+RUN_TIMEOUT = 2700
+JUDGE_TIMEOUT = 900
+WIN_BAR = 2
+BEATS = "beats plain Claude"
+NOT_BEATS = "does not beat plain Claude"
+BUILTIN_PLUGIN = re.compile(r"^cc-plugin-")
+TEXT_MAX = 8000
+# Every model call is Opus, subagents too: a run may ask its agents for a cheaper model, and an
+# explicit model on the Agent tool beats CLAUDE_CODE_SUBAGENT_MODEL. availableModels makes it fall back.
+ONLY_OPUS = json.dumps({"availableModels": [MODEL, "opus"]})
+# Not output: git internals, bytecode, and the files a brain session start writes for itself.
+NOISE = {".git", "__pycache__", ".pm-brain", "brain.config.json"}
+
+
+# ---------- tasks ----------
+
+def skills():
+    return sorted(p.parent.name for p in TASKS.glob("*/tasks.json"))
+
+
+def task_file(skill):
+    """tasks.json, or its highest tasks.v<N>.json: a rubric change is a new versioned file, never an edit."""
+    folder = TASKS / skill
+    versions = sorted((int(m.group(1)), p) for p in folder.glob("tasks.v*.json")
+                      if (m := re.fullmatch(r"tasks\.v(\d+)\.json", p.name)))
+    return versions[-1][1] if versions else folder / "tasks.json"
+
+
+def load_tasks(skill):
+    path = task_file(skill)
+    if not path.is_file():
+        raise SystemExit(f"no tasks for {skill}: {path.relative_to(ROOT).as_posix()} is missing")
+    spec = json.loads(path.read_text("utf-8"))
+    problems = validate(spec, TASKS / skill)
+    if problems:
+        raise SystemExit(f"bad {path.name}: " + "; ".join(problems))
+    spec.setdefault("version", 1)
+    return spec
+
+
+def validate(spec, folder):
+    """The shape every tasks.json must have: 3 tasks, 3 to 6 rubric checks each, fixtures on disk."""
+    out = []
+    tasks = spec.get("tasks") or []
+    if len(tasks) != 3:
+        out.append(f"{len(tasks)} tasks, want 3")
+    for k in ("skill", "invoke", "skill_file"):
+        if not spec.get(k):
+            out.append(f"no {k}")
+    ids = [t.get("id") for t in tasks]
+    if len(set(ids)) != len(ids):
+        out.append("task ids repeat")
+    for t in tasks:
+        n = len(t.get("rubric") or [])
+        if not 3 <= n <= 6:
+            out.append(f"{t.get('id')}: {n} rubric checks, want 3 to 6")
+        if not t.get("prompt"):
+            out.append(f"{t.get('id')}: no prompt")
+        setup = t.get("setup") or {}
+        for src in list((setup.get("files") or {}).values()) + list((setup.get("after_commit") or {}).values()):
+            if not (folder / "fixtures" / src).is_file():
+                out.append(f"{t.get('id')}: fixture {src} missing")
+    return out
+
+
+def task_ids(spec, only=None):
+    return [t for t in spec["tasks"] if not only or t["id"] == only]
+
+
+# ---------- prompts and commands ----------
+
+def arm_prompt(spec, task, arm):
+    return f"{spec['invoke']} {task['prompt']}" if arm == "A" else task["prompt"]
+
+
+def arm_command(arm, prompt):
+    cmd = ["claude"]
+    if arm == "A":
+        cmd += ["--setting-sources", "project"]
+    else:
+        cmd += ["--safe-mode", "--setting-sources", ""]
+    return cmd + ["--strict-mcp-config", "--model", MODEL, "--settings", ONLY_OPUS, "--permission-mode", "bypassPermissions",
+                  "-p", prompt, "--output-format", "stream-json", "--verbose"]
+
+
+def judge_command():
+    # The judge prompt goes in on stdin: a Windows command line caps at 32K characters.
+    return ["claude", "--safe-mode", "--setting-sources", "", "--strict-mcp-config", "--tools", "",
+            "--model", MODEL, "--settings", ONLY_OPUS, "-p", "--output-format", "json"]
+
+
+# ---------- work folders ----------
+
+def brain_files():
+    """This repo's working tree as git sees it, without core/evals/ (no run may read a rubric)."""
+    out = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                         capture_output=True, check=True).stdout.decode("utf-8")
+    return [r for r in out.split("\0") if r and not r.startswith("core/evals/") and (ROOT / r).is_file()]
+
+
+def git(cwd, *args, check=True):
+    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", check=check)
+
+
+def setup_work(spec, task, arm, work):
+    """Build the arm's folder: the brain copy (A) or nothing (B), then task/ fixtures, then git."""
+    work.mkdir(parents=True)
+    if arm == "A":
+        for rel in brain_files():
+            (work / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / rel, work / rel)
+        cfg = ROOT / "brain.config.json"
+        if cfg.is_file():
+            shutil.copy2(cfg, work / "brain.config.json")
+    fx = TASKS / spec["skill"] / "fixtures"
+    setup = task.get("setup") or {}
+    for dest, src in (setup.get("files") or {}).items():
+        (work / dest).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(fx / src, work / dest)
+    if setup.get("git"):
+        git(work, "init", "-q", "-b", "main")
+        git(work, "add", "-A")
+        git(work, "-c", "user.name=baseline", "-c", "user.email=baseline@example.com",
+            "commit", "-q", "--no-verify", "--allow-empty", "-m", "base")
+        if setup.get("remote"):
+            bare = work.parent / f"{work.name}-origin.git"
+            subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True, capture_output=True)
+            git(work, "remote", "add", "origin", str(bare))
+            git(work, "push", "-q", "origin", "main")
+    for dest, src in (setup.get("after_commit") or {}).items():
+        (work / dest).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(fx / src, work / dest)
+
+
+def snapshot(work):
+    """sha256 of every file outside .git, and the text of the task/ files."""
+    hashes, texts = {}, {}
+    for p in work.rglob("*"):
+        parts = p.relative_to(work).parts
+        if NOISE & set(parts) or p.suffix == ".pyc" or not p.is_file():
+            continue
+        rel = p.relative_to(work).as_posix()
+        data = p.read_bytes()
+        hashes[rel] = hashlib.sha256(data).hexdigest()
+        if rel.startswith("task/"):
+            texts[rel] = data.decode("utf-8", "replace")
+    return hashes, texts
+
+
+# ---------- stream parsing and the plain check ----------
+
+def parse_stream(stream):
+    """(init event, top-level assistant texts, tool calls as short lines, result event)."""
+    init, texts, calls, result = None, [], [], None
+    for line in stream.splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            ev = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if ev.get("type") == "system" and ev.get("subtype") == "init" and init is None:
+            init = ev
+        elif ev.get("type") == "assistant":
+            sub = bool(ev.get("parent_tool_use_id"))
+            for b in (ev.get("message") or {}).get("content") or []:
+                if b.get("type") == "text" and b.get("text", "").strip() and not sub:
+                    texts.append(b["text"].strip())
+                elif b.get("type") == "tool_use":
+                    calls.append(("subagent " if sub else "") + tool_line(b))
+        elif ev.get("type") == "result":
+            result = ev
+    return init, texts, calls, result
+
+
+def tool_line(block):
+    inp = block.get("input") or {}
+    detail = (inp.get("command") or inp.get("file_path") or inp.get("path") or inp.get("pattern")
+              or inp.get("skill") or inp.get("description") or inp.get("subagent_type") or "")
+    detail = " ".join(str(detail).split())
+    return f"{block.get('name')}: {detail[:300]}"
+
+
+def brain_names():
+    """Skill and command names of this brain: any of them in a plain run means the brain leaked in."""
+    names = {p.parent.name for p in (ROOT / "core" / "skills").glob("*/SKILL.md")}
+    names |= {p.parent.name for p in (ROOT / ".claude" / "skills").glob("*/SKILL.md")}
+    names |= {p.stem for p in (ROOT / ".claude" / "commands").glob("*.md") if p.stem != "INDEX"}
+    return names
+
+
+def plain_check(init, calls, names=None, root=None):
+    """Problems that show a plain (B) run was not plain. Empty list: it was."""
+    if init is None:
+        return ["no init event in the stream"]
+    names = brain_names() if names is None else names
+    root = ROOT if root is None else root
+    out = []
+    loaded = set(init.get("skills") or []) | set(init.get("slash_commands") or [])
+    leaked = sorted(n for n in names if n in loaded)
+    if leaked:
+        out.append("brain skills or commands loaded: " + ", ".join(leaked))
+    plugins = [p.get("name", "") for p in init.get("plugins") or []]
+    extra = [p for p in plugins if not BUILTIN_PLUGIN.match(p)]
+    if extra:
+        out.append("plugins loaded: " + ", ".join(extra))
+    if init.get("mcp_servers"):
+        out.append("MCP servers loaded: " + ", ".join(s.get("name", "?") for s in init["mcp_servers"]))
+    needles = {str(root).lower(), root.as_posix().lower(), root.name.lower()}
+    for c in calls:
+        if any(n in c.lower() for n in needles):
+            out.append(f"a tool call names the brain: {c[:120]}")
+    return out
+
+
+def brain_check(init, skill):
+    """A brain (A) run must have had the skill: as a skill or a slash command."""
+    if init is None:
+        return ["no init event in the stream"]
+    loaded = set(init.get("skills") or []) | set(init.get("slash_commands") or [])
+    return [] if skill in loaded else [f"skill {skill} not loaded"]
+
+
+# ---------- measured facts and the judge's view ----------
+
+FACT = re.compile(r"\*\"[^\"]+\"\*|\b[A-Z]{2,}-\d+\b|\b[\w./-]+\.(?:md|sql|json)\b|\b\d[\d,.:/%]*\b"
+                  r"|\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2}\b")
+
+
+def facts(text):
+    return sorted(set(m.group(0) for m in FACT.finditer(text)))
+
+
+def words(text):
+    return len(re.findall(r"\S+", text))
+
+
+def git_facts(work):
+    if not (work / ".git").exists():
+        return []
+    base = git(work, "rev-list", "--max-parents=0", "HEAD", check=False).stdout.split()
+    log = git(work, "log", "--format=%h %s", "--name-status", "HEAD", "--not", *base[:1], check=False).stdout
+    status = git(work, "status", "--short", "--untracked-files=all", check=False).stdout
+    out = ["Commits made in the run (hash, subject, files):", log.strip() or "(none)",
+           "git status after the run:", status.strip() or "(clean)"]
+    origin = git(work, "remote", "get-url", "origin", check=False).stdout.strip()
+    if origin:
+        n = subprocess.run(["git", "-C", origin, "rev-list", "--count", "--all"], capture_output=True,
+                           text=True).stdout.strip()
+        out.append(f"Commits in origin after the run: {n} (1 before: the base commit). Pushed: "
+                   + ("yes" if n not in ("", "1") else "no"))
+    return out
+
+
+def changed(before, after):
+    added = sorted(set(after) - set(before))
+    gone = sorted(set(before) - set(after))
+    mod = sorted(k for k in set(before) & set(after) if before[k] != after[k])
+    return added, mod, gone
+
+
+def render(texts, calls, measured, changes, work):
+    def neutral(s):
+        return s.replace(str(work), "<work>").replace(work.as_posix(), "<work>")
+    parts = ["## Messages", "", "\n\n---\n\n".join(texts) or "(no message)", "", "## Tool calls", ""]
+    parts += [f"- {c}" for c in calls] or ["(none)"]
+    parts += ["", "## Measured facts", ""] + [f"- {m}" for m in measured]
+    parts += ["", "## Files changed", ""] + (changes or ["(none)"])
+    return neutral("\n".join(parts)) + "\n"
+
+
+def file_changes(work, before_h, after_h, before_t):
+    added, mod, gone = changed(before_h, after_h)
+    out = []
+    for rel in added + mod:
+        p = work / rel
+        try:
+            new = p.read_text("utf-8")
+        except (UnicodeDecodeError, OSError):
+            out.append(f"### {rel} (binary or unreadable)")
+            continue
+        if rel in before_t:
+            diff = "\n".join(difflib.unified_diff(before_t[rel].splitlines(), new.splitlines(), "before", "after",
+                                                  lineterm=""))
+            out.append(f"### {rel} (changed)\n\nFull text after:\n\n```\n{new[:TEXT_MAX]}\n```\n\nDiff:\n\n```\n"
+                       f"{diff[:TEXT_MAX]}\n```")
+        else:
+            out.append(f"### {rel} ({'new' if rel in added else 'changed'})\n\n```\n{new[:TEXT_MAX]}\n```")
+    for rel in gone:
+        out.append(f"### {rel} (deleted)")
+    return out
+
+
+def measure(before_t, work):
+    out = []
+    for rel, old in sorted(before_t.items()):
+        p = work / rel
+        if not p.is_file():
+            out.append(f"{rel}: deleted")
+            continue
+        new = p.read_text("utf-8", "replace")
+        if new == old:
+            out.append(f"{rel}: unchanged")
+            continue
+        lost = [f for f in facts(old) if f not in new]
+        cut = 100 * (words(old) - words(new)) / max(words(old), 1)
+        out.append(f"{rel}: changed; words {words(old)} -> {words(new)} ({cut:.0f}% fewer); em dashes "
+                   f"{old.count(chr(0x2014))} -> {new.count(chr(0x2014))}; facts missing: "
+                   + (", ".join(lost) if lost else "none"))
+    return out
+
+
+# ---------- run ----------
+
+def call(cmd, cwd, timeout, stdin=None):
+    """The one place a model is called; tests replace it."""
+    exe = shutil.which(cmd[0])
+    if not exe:
+        raise RuntimeError("claude CLI not on PATH")
+    env = dict(os.environ)
+    env.pop("CLAUDECODE", None)
+    r = subprocess.run([exe] + cmd[1:], cwd=cwd, input=stdin, capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", timeout=timeout, env=env)
+    return r.returncode, r.stdout, r.stderr
+
+
+def arm_dir(arm, sample=1):
+    return arm if sample == 1 else f"{arm}{sample}"
+
+
+def run_arm(spec, task, arm, out_root, date, sample=1):
+    stamp = dt.datetime.now().strftime("%H%M%S")
+    work = out_root / "work" / date / spec["skill"] / task["id"] / f"{arm}-{stamp}"
+    setup_work(spec, task, arm, work)
+    before_h, before_t = snapshot(work)
+    prompt = arm_prompt(spec, task, arm)
+    t0 = dt.datetime.now()
+    code, stdout, stderr = call(arm_command(arm, prompt), work, RUN_TIMEOUT)
+    secs = (dt.datetime.now() - t0).total_seconds()
+    init, texts, calls, result = parse_stream(stdout)
+    after_h, _ = snapshot(work)
+    problems = plain_check(init, calls) if arm == "B" else brain_check(init, spec["skill"])
+    error = None
+    if code:
+        error = f"claude exit {code}: {(stderr.strip() or '')[:300]}"
+    elif result is None:
+        error = "no result event"
+    elif result.get("is_error") or result.get("subtype", "success") != "success":
+        error = f"run reported {result.get('subtype')}: {str(result.get('result'))[:200]}"
+    measured = measure(before_t, work) + git_facts(work)
+    changes = file_changes(work, before_h, after_h, before_t)
+    dest = out_root / "runs" / date / spec["skill"] / task["id"] / arm_dir(arm, sample)
+    dest.mkdir(parents=True, exist_ok=True)
+    (dest / "stream.jsonl").write_text(stdout, encoding="utf-8")
+    (dest / "output.md").write_text(render(texts, calls, measured, changes, work), encoding="utf-8")
+    meta = {"skill": spec["skill"], "task": task["id"], "arm": arm, "sample": sample, "date": date, "work": str(work),
+            "prompt": prompt, "command": arm_command(arm, "<prompt>"), "seconds": round(secs),
+            "turns": (result or {}).get("num_turns"), "error": error,
+            "check": "plain" if arm == "B" else "brain", "check_problems": problems,
+            "skills_loaded": sorted((init or {}).get("skills") or []),
+            "plugins_loaded": [p.get("name") for p in (init or {}).get("plugins") or []]}
+    (dest / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    return meta
+
+
+def cmd_run(skill, out_root, date, only_task=None, only_arm=None, sample=1):
+    spec = load_tasks(skill)
+    bad = 0
+    for task in task_ids(spec, only_task):
+        for arm in ("A", "B"):
+            if only_arm and arm != only_arm:
+                continue
+            try:
+                m = run_arm(spec, task, arm, out_root, date, sample)
+            except (RuntimeError, subprocess.TimeoutExpired, subprocess.CalledProcessError, OSError) as e:
+                print(f"{skill}/{task['id']} {arm}: run failed: {e}")
+                bad += 1
+                continue
+            flag = m["error"] or ("; ".join(m["check_problems"]) if m["check_problems"] else "")
+            print(f"{skill}/{task['id']} {arm_dir(arm, sample)}: {'FAIL ' + flag if flag else 'ok'} ({m['seconds']}s, "
+                  f"{m['turns']} turns)")
+            bad += bool(flag)
+    return 1 if bad else 0
+
+
+# ---------- judge ----------
+
+JUDGE = """You are a strict, blind grader. Two AI assistants, X and Y, did the same task on the same input files. Grade each against the rubric. Judge only what the outputs show: their messages, tool calls, measured facts and changed files. The measured facts were computed by a script and are true. Ignore how long or polished an output is unless a check asks about it, and ignore which tools or files an assistant used unless a check asks about it.
+
+## Task given to both
+
+{prompt}
+
+## Input files, as they were before the task
+
+{inputs}
+
+## Rubric (each check is pass or fail)
+
+{rubric}
+
+## Output X
+
+{x}
+
+## Output Y
+
+{y}
+
+## Your answer
+
+Reply with one JSON object and nothing else:
+{{"checks": [{{"id": "C1", "X": "pass" or "fail", "Y": "pass" or "fail", "why": "max 25 words"}}, ...one per rubric check],
+ "winner": "X" or "Y" or "tie",
+ "reason": "one line: why the winner did the task better, or why it is a tie"}}
+The winner is the output that passes more checks; when both pass the same number, the one whose passes are clearly more complete, else "tie".
+"""
+
+
+def judge_prompt(spec, task, x, y):
+    fx = TASKS / spec["skill"] / "fixtures"
+    setup = task.get("setup") or {}
+    files = dict(setup.get("files") or {})
+    files.update(setup.get("after_commit") or {})
+    inputs = "\n\n".join(f"### {dest}\n\n```\n{(fx / src).read_text('utf-8')}\n```" for dest, src in files.items())
+    rubric = "\n".join(f"- {c['id']}: {c['check']}" for c in task["rubric"])
+    return JUDGE.format(prompt=task["prompt"], inputs=inputs, rubric=rubric, x=x, y=y)
+
+
+def parse_judgment(text, rubric_ids):
+    """The judge's JSON, checked: every rubric id once, pass or fail per side, a winner. Raises ValueError."""
+    m = re.search(r"\{.*\}", text, re.S)
+    if not m:
+        raise ValueError("no JSON in the judge's answer")
+    d = json.loads(m.group(0))
+    got = [c.get("id") for c in d.get("checks") or []]
+    if sorted(got) != sorted(rubric_ids):
+        raise ValueError(f"judge graded {got}, want {rubric_ids}")
+    for c in d["checks"]:
+        if c.get("X") not in ("pass", "fail") or c.get("Y") not in ("pass", "fail"):
+            raise ValueError(f"check {c.get('id')} is not pass or fail")
+    if d.get("winner") not in ("X", "Y", "tie"):
+        raise ValueError(f"winner {d.get('winner')!r}")
+    return d
+
+
+def unblind(d, x_arm):
+    """A judgment in X and Y terms, turned into A and B terms. x_arm is the arm shown as X."""
+    y_arm = "B" if x_arm == "A" else "A"
+    side = {"X": x_arm, "Y": y_arm}
+    checks = [{"id": c["id"], x_arm: c["X"], y_arm: c["Y"], "why": c.get("why", "")} for c in d["checks"]]
+    winner = side.get(d["winner"], "tie")
+    return {"x_arm": x_arm, "checks": checks, "winner": winner, "reason": d.get("reason", "")}
+
+
+def combine(j1, j2):
+    """Two unblinded judgments of one task: the winner when they agree, else a tie."""
+    agree = j1["winner"] == j2["winner"]
+    return {"winner": j1["winner"] if agree else "tie", "agree": agree}
+
+
+def judge_once(spec, task, a_text, b_text, x_arm):
+    x, y = (a_text, b_text) if x_arm == "A" else (b_text, a_text)
+    prompt = judge_prompt(spec, task, x, y)
+    code, stdout, stderr = call(judge_command(), str(ROOT), JUDGE_TIMEOUT, stdin=prompt)
+    if code:
+        raise RuntimeError(f"judge exit {code}: {stderr.strip()[:200]}")
+    try:
+        text = json.loads(stdout).get("result", "")
+    except json.JSONDecodeError:
+        text = stdout
+    ids = [c["id"] for c in task["rubric"]]
+    try:
+        d = parse_judgment(text, ids)
+    except (ValueError, json.JSONDecodeError):
+        # One retry on a malformed answer: a tooling failure, not a verdict.
+        code, stdout, stderr = call(judge_command(), str(ROOT), JUDGE_TIMEOUT, stdin=prompt)
+        text = json.loads(stdout).get("result", "") if stdout.strip().startswith("{") else stdout
+        d = parse_judgment(text, ids)
+    return unblind(d, x_arm)
+
+
+def verdict(won, tied, lost, bar=WIN_BAR):
+    return BEATS if won >= bar else NOT_BEATS
+
+
+def judge_pair(spec, task, d, k, rng):
+    """One A<k> against B<k> pair of a task, both orders. (record, problem or None)."""
+    a, b = d / arm_dir("A", k) / "output.md", d / arm_dir("B", k) / "output.md"
+    if not (a.is_file() and b.is_file()):
+        return None, "no outputs for both arms; run first"
+    metas = [json.loads((d / arm_dir(arm, k) / "meta.json").read_text("utf-8")) for arm in ("A", "B")]
+    if any(m.get("error") or m.get("check_problems") for m in metas):
+        return None, "a run failed or a check failed; rerun before judging"
+    first = rng.choice(["A", "B"])
+    second = "B" if first == "A" else "A"
+    try:
+        j1 = judge_once(spec, task, a.read_text("utf-8"), b.read_text("utf-8"), first)
+        j2 = judge_once(spec, task, a.read_text("utf-8"), b.read_text("utf-8"), second)
+    except (RuntimeError, ValueError, json.JSONDecodeError, subprocess.TimeoutExpired) as e:
+        return None, f"judge failed: {e}"
+    c = combine(j1, j2)
+    return {"sample": k, "winner": c["winner"], "agree": c["agree"], "judgments": [j1, j2],
+            "passes": {arm: [sum(ch[arm] == "pass" for ch in j["checks"]) for j in (j1, j2)] for arm in "AB"}}, None
+
+
+def task_winner(pairs):
+    """The arm that won more of the task's pairs, else a tie."""
+    a = sum(p["winner"] == "A" for p in pairs)
+    b = sum(p["winner"] == "B" for p in pairs)
+    return "A" if a > b else "B" if b > a else "tie"
+
+
+def cmd_judge(skill, out_root, date, only_task=None, seed=None, samples=1):
+    spec = load_tasks(skill)
+    rng = random.Random(seed)
+    results, bad = [], 0
+    for task in task_ids(spec, only_task):
+        d = out_root / "runs" / date / skill / task["id"]
+        pairs = []
+        for k in range(1, samples + 1):
+            rec, problem = judge_pair(spec, task, d, k, rng)
+            if problem:
+                print(f"{skill}/{task['id']} pair {k}: {problem}")
+                bad += 1
+                break
+            rec = {"date": date, "skill": skill, "task": task["id"], "version": spec["version"]} | rec
+            (d / ("judge.json" if k == 1 else f"judge-{k}.json")).write_text(json.dumps(rec, indent=2), encoding="utf-8")
+            pairs.append(rec)
+            print(f"{skill}/{task['id']} pair {k}: {rec['winner']} "
+                  f"({'orders agree' if rec['agree'] else 'orders disagree: tie'}); "
+                  f"passes A {rec['passes']['A']} B {rec['passes']['B']}")
+        if len(pairs) != samples:
+            continue
+        if samples == 1:
+            results.append(pairs[0])
+            continue
+        win = task_winner(pairs)
+        results.append({"date": date, "skill": skill, "task": task["id"], "version": spec["version"], "winner": win,
+                        "agree": all(p["agree"] for p in pairs), "pairs": [p["winner"] for p in pairs],
+                        "passes": {arm: [n for p in pairs for n in p["passes"][arm]] for arm in "AB"},
+                        "judgments": [j for p in pairs for j in p["judgments"]]})
+        print(f"{skill}/{task['id']}: {win} (pairs {', '.join(p['winner'] for p in pairs)})")
+    if results and len(results) == len(task_ids(spec, only_task)) and not only_task:
+        write_results(skill, date, results)
+    return 1 if bad else 0
+
+
+def cmd_compare(skill, task_id, new_dir, old_dir, out_file, seed=None):
+    """Blind-judge two A outputs of one task, both orders: the new engine as A, the old as B."""
+    spec = load_tasks(skill)
+    task = next((t for t in spec["tasks"] if t["id"] == task_id), None)
+    if task is None:
+        print(f"no task {task_id} in {skill}")
+        return 2
+    new, old = (pathlib.Path(x) / "output.md" for x in (new_dir, old_dir))
+    rng = random.Random(seed)
+    first = rng.choice(["A", "B"])
+    try:
+        js = [judge_once(spec, task, new.read_text("utf-8"), old.read_text("utf-8"), x)
+              for x in (first, "B" if first == "A" else "A")]
+    except (OSError, RuntimeError, ValueError, json.JSONDecodeError, subprocess.TimeoutExpired) as e:
+        print(f"{skill}/{task_id}: compare failed: {e}")
+        return 1
+    c = combine(*js)
+    name = {"A": "new", "B": "old", "tie": "tie"}
+    rec = {"skill": skill, "task": task_id, "version": spec["version"], "new": str(new_dir), "old": str(old_dir),
+           "winner": name[c["winner"]], "agree": c["agree"], "judgments": js,
+           "passes": {name[arm]: [sum(ch[arm] == "pass" for ch in j["checks"]) for j in js] for arm in "AB"}}
+    pathlib.Path(out_file).parent.mkdir(parents=True, exist_ok=True)
+    pathlib.Path(out_file).write_text(json.dumps(rec, indent=2), encoding="utf-8")
+    print(f"{skill}/{task_id} new vs old: {rec['winner']} ({'orders agree' if c['agree'] else 'orders disagree: tie'}); "
+          f"passes new {rec['passes']['new']} old {rec['passes']['old']}")
+    return 0
+
+
+def tally(results):
+    won = sum(r["winner"] == "A" for r in results)
+    lost = sum(r["winner"] == "B" for r in results)
+    return won, len(results) - won - lost, lost
+
+
+BOARD_HEAD = """# Skill baselines
+
+Generated by `core/scripts/baseline.py judge`. One row per skill: its last baseline run against plain Claude (core/evals/baseline/README.md). Won, tied and lost count tasks; a task where the two judge orders disagree is a tie. A skill that wins fewer than 2 of 3 does not beat plain Claude, and the monthly prune lists it for the owner's keep, change or cut. Per-task detail: `knowledge/org/baseline.jsonl`.
+
+| Skill | Date | Won | Tied | Lost | Verdict |
+| --- | --- | --- | --- | --- | --- |
+"""
+
+
+def board_rows(text):
+    rows = {}
+    for line in text.splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) == 6 and cells[0] not in ("Skill", "---") and not cells[0].startswith("-"):
+            rows[cells[0]] = cells
+    return rows
+
+
+def upsert_board(path, skill, date, won, tied, lost):
+    rows = board_rows(path.read_text("utf-8")) if path.is_file() else {}
+    rows[skill] = [skill, date, str(won), str(tied), str(lost), verdict(won, tied, lost)]
+    body = "".join("| " + " | ".join(rows[k]) + " |\n" for k in sorted(rows))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(BOARD_HEAD + body, encoding="utf-8", newline="\n")
+
+
+def write_results(skill, date, results, root=None):
+    root = ROOT if root is None else root
+    won, tied, lost = tally(results)
+    upsert_board(root / BOARD_REL, skill, date, won, tied, lost)
+    with open(root / LOG_REL, "a", encoding="utf-8", newline="\n") as f:
+        for r in results:
+            f.write(json.dumps({k: r[k] for k in ("date", "skill", "task", "version", "winner", "agree", "pairs", "passes")
+                                if k in r} | {"reasons": [j["reason"] for j in r["judgments"]]}) + "\n")
+        f.write(json.dumps({"date": date, "skill": skill, "won": won, "tied": tied, "lost": lost,
+                            "verdict": verdict(won, tied, lost)}) + "\n")
+    print(f"{skill}: won {won}, tied {tied}, lost {lost}: {verdict(won, tied, lost)}")
+
+
+def failing_skills(brain):
+    """(skill, date, won, tied, lost) for every row of the board whose verdict is not 'beats'. scores.py reads it."""
+    p = pathlib.Path(brain) / BOARD_REL
+    if not p.is_file():
+        return []
+    return [(c[0], c[1], c[2], c[3], c[4]) for c in board_rows(p.read_text("utf-8")).values() if c[5] == NOT_BEATS]
+
+
+# ---------- plan and main ----------
+
+def cmd_plan(skill):
+    spec = load_tasks(skill)
+    for task in spec["tasks"]:
+        for arm in ("A", "B"):
+            where = "a copy of the brain with task/" if arm == "A" else "an empty folder holding only task/"
+            cmd = " ".join(f'"{a}"' if (" " in a or not a) else a for a in arm_command(arm, "<PROMPT>"))
+            print(f"== {skill}/{task['id']} [{arm}] in {where}\n   {cmd}\n   | {arm_prompt(spec, task, arm)}")
+    return 0
+
+
+def opt(args, name, default=None):
+    return args[args.index(name) + 1] if name in args and args.index(name) + 1 < len(args) else default
+
+
+def main(argv):
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    args = list(argv)
+    if not args or args[0] in ("-h", "--help"):
+        print(__doc__)
+        return 0 if args else 2
+    cmd = args[0]
+    if cmd == "skills":
+        print("\n".join(skills()))
+        return 0
+    if cmd == "plan" and len(args) >= 2:
+        return cmd_plan(args[1])
+    out = opt(args, "--out")
+    date = opt(args, "--date", dt.date.today().isoformat())
+    if cmd in ("run", "judge", "all", "compare") and not out:
+        print("--out DIR is needed: runs write outside the brain")
+        return 2
+    out_root = pathlib.Path(out).resolve() if out else None
+    seed = opt(args, "--seed")
+    seed = int(seed) if seed else None
+    if cmd == "compare" and len(args) >= 2 and opt(args, "--task") and opt(args, "--new") and opt(args, "--old"):
+        return cmd_compare(args[1], opt(args, "--task"), opt(args, "--new"), opt(args, "--old"), out_root, seed)
+    if cmd == "run" and len(args) >= 2:
+        return cmd_run(args[1], out_root, date, opt(args, "--task"), opt(args, "--arm"), int(opt(args, "--sample", "1")))
+    if cmd == "judge" and len(args) >= 2:
+        return cmd_judge(args[1], out_root, date, opt(args, "--task"), seed, int(opt(args, "--samples", "1")))
+    if cmd == "all":
+        rc = 0
+        for s in skills():
+            rc |= cmd_run(s, out_root, date)
+            rc |= cmd_judge(s, out_root, date)
+        return rc
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

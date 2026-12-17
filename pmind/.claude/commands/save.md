@@ -10,13 +10,16 @@ Brain root: see [`load.md`](./load.md). Optional input: what to save and where (
 ## Steps
 
 1. **Route it** to its canonical home per [`INDEX.md`](../../INDEX.md): `knowledge/`, `decisions/`, `core/rules/`. Date-stamp drafts (`YYYY-MM-DD-topic.md`)
+   - A file that already sits in the brain is committed where it is: never move, rename or copy it to a new home unless the owner asks. Route only what has no file yet (notes, decisions, open items from the session), and link to the file from its new record or INDEX line when it needs one
    - Drafts are working memory: carry a number, date, ticket id or the owner's words a draft alone holds to its canonical file first ([`.claude/rules/drafts-and-archiving.md`](../rules/drafts-and-archiving.md))
    - A meeting's decisions go to `decisions/` plus an INDEX line
+   - A record, and any copy the save writes (a `source/` copy and its header, an INDEX line), carries the source's date and the people the source names, nothing else: no save date such as "copied <today>" on a source that has its own date, no attendee line the source lacks (the owner included), no reliability or other claim the source does not make. The item's date (a decision's When, an INDEX row, a call's date) is the date the source gives, as written: "March 4" with no year stays "March 4", never today's date. A file-name stamp is the save date and is never written into the record as the item's date. Add no person, owner name or role the source does not hold
    - No clear home: [`core/rules/unclear-items.md`](../../core/rules/unclear-items.md); its gate questions go in the step 9 report
 2. **Done-log.** The mode is PERSONAL.md § Cadence settings, the done-log row. A plan or a note to self is never Done, in either mode.
    - Built by a script: add no rows here. `/load full` builds the log weekly from commits and tickets
    - By hand (the default, and when the row is missing): every finished piece of the owner's work gets one row in `knowledge/org/done-log.md` the same turn: `| <date> | <outcome first> | <type> | Done | <evidence link or sha> |`. Evidence is the owner's words, a commit, or a decision record
 3. **Corrections.** List each point where the owner corrected you or repeated themselves this session. Confirm each fix lives where it runs: a skill step or its `lessons.md`, a rule file, or AGENTS.md. Add any that are missing now.
+   - Save's own files: a save never edits this file, and writes to save's lessons file only what § Learn and improve allows. No owner correction this session: no lesson, no edit
 4. **Title**, only when the owner commented on a session title this session and PERSONAL.md § Titles names a title rules file; "none" skips this step.
    1. Find the prompt the title came from: the session's first message, or the last prompts before a retitle
    2. Add one line under the file's Examples: `"<prompt, about 12 words>" -> <good title> (not "<bad title>")`. The owner's title goes in verbatim; when they gave only a direction, write the title that follows it
@@ -34,15 +37,17 @@ Brain root: see [`load.md`](./load.md). Optional input: what to save and where (
    ```
 
 6. **INDEX cap**, if INDEX.md changed: `wc -c INDEX.md` against the cap in [`.claude/rules/index-cap.md`](../rules/index-cap.md) (brain.config.json `index`). Fix it in the same save.
-7. **Commit by path**, with a real, specific message. Then push only when a remote named `origin` exists: the owner's optional **private** copy on GitHub (or any git host). Never push to `upstream`, the public repo the brain was cloned from: the brain holds company data.
-   - PERSONAL.md § Commits, the `Push after commit:` row. `to origin when it exists` (default, or no row): as above. `only on ask`: commit, and push only when the owner asks for it in that message
+7. **Commit by path**, with a real, specific message. Push is off unless something says to push. Before any `git push`, read PERSONAL.md § Commits, the `Push after commit:` row, and the owner's words in this session:
+   - `only on ask` (the default, and when the row or PERSONAL.md is missing): commit only. Push only when the owner asked to push in this session's messages
+   - `to origin when it exists`: push to a remote named `origin`, the owner's optional **private** copy on GitHub (or any git host)
+   - Never push to `upstream`, the public repo the brain was cloned from: the brain holds company data
    - No `origin`: commit only. Once per session, one line in the report: "This brain lives on this computer only. For a private copy on GitHub: create a private repo, then `git remote add origin <url>` and `git push -u origin main`."
    - One computer needs no `origin`; a second computer needs it, plus [`docs/machine-sync.md`](../../docs/machine-sync.md) for what lives outside the brain
 
    ```bash
    git commit -q -m "<specific message>" -- <each file this save wrote> && git log --oneline -1
-   # only when the `Push after commit:` row is `to origin when it exists` (default), or the owner asked to push in this message
-   git remote get-url origin >/dev/null 2>&1 && git push -q origin HEAD
+   # push ONLY when the `Push after commit:` row is `to origin when it exists`, or the owner asked to push in this session
+   grep -n "Push after commit" personal/PERSONAL.md   # read the row first; missing row = only on ask = no push
    ```
 
    A file where step 5 staged only your hunks: commit with a plain `git commit -q -m "<msg>"` only when `git diff --cached --name-only` lists nothing but your files.
@@ -51,7 +56,7 @@ Brain root: see [`load.md`](./load.md). Optional input: what to save and where (
    - Commit those by name, never the folder: `git -C <sync repo> commit -q -m "<what changed>" -- <files>`, then push when the owner gave it a remote
    - A changed file there that is not this session's stays out and goes in the report
    - The sync repo's done check, when it has one: each open line goes in the report
-9. **Report** in one line: what landed where, plus the commit hash. Name anything left uncommitted, and each open machine-sync line.
+9. **Report** in one line: what landed where, plus the commit hash. Name anything left uncommitted, and each open machine-sync line. The whole closing reply stays within 3 lines: no headings, tables or file lists; one line for what landed and the hash, one for what is left uncommitted or open. Count the lines before sending.
 
 ## Save point
 
@@ -60,7 +65,7 @@ The owner asks for a save point: park now.
 2. A running agent finishes, then parks
 3. A pending yes parks as one line to pick up later
 4. Update INDEX lines, then steps 5 to 8
-5. Reply in three lines or fewer
+5. Reply in three lines or fewer: count them before sending; no headings, tables or file lists
 
 ## Limits
 
@@ -71,3 +76,5 @@ The owner asks for a save point: park now.
 ## Learn and improve
 
 Lessons: the lessons file in this command's Skill rules row (COMPANY.md or PERSONAL.md § Skill rules), else `<brain>/.claude/commands/lessons/save.md`. Loop: [`core/skills/_learn.md`](../../core/skills/_learn.md); record the lessons read per its § Where a skill's files live.
+
+Inside a save, the loop allows one thing on save's own files: for an owner correction of a save in this session, one lessons line per the loop's rule 2 (append it, or raise the count of the same rule). A save never promotes a lesson into this file or edits these steps (rule 3 waits for a skill audit or the owner's ask), and writes no lesson when the owner corrected nothing.

@@ -29,7 +29,10 @@ CLAIMS. Two checks on what the rewrite asserts:
   count    "N calls (A, B, C)" or "Label: N (A, B)" must list N items, no repeats; "N calls" with
            bullets right under it must match them (distinct first fields for accounts, customers).
 
-  Exit 0 clean, 1 a new fact or a wrong claim, 3 usage error. Fix each flag, trace it to a source
+  added    every clause must map to a source clause with no new number range, actor, condition
+           or qualifier (deslop_claims.py: claims, not tokens; no word floor).
+
+  Exit 0 clean, 1 a new fact, a wrong claim or an added claim, 3 usage error. Fix each flag, trace it to a source
   and pass that source too, or write [NEED SPECIFIC: what is missing]. Rerun until exit 0.
 
 LOST FACTS (verify). Proves a tightening pass removed words and lost no facts. A model does the
@@ -57,6 +60,9 @@ import sys
 import time
 import unicodedata
 from decimal import Decimal, InvalidOperation
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import deslop_claims  # noqa: E402
 
 BRAIN = pathlib.Path(__file__).resolve().parents[2]
 TEAM = BRAIN / "knowledge" / "org" / "team.md"
@@ -824,8 +830,12 @@ def main(argv=None) -> int:
     names = known_names(a.names.split(","))
     new = check(text, Sources(texts), names)
     claims = claim_problems(text, Library(a.sources, pathlib.Path(a.rewrite).resolve().parent))
-    print("\n".join(report(new, a.rewrite, len(texts)) + claim_report(claims)))
-    return 1 if new or any(c[1] != "note" for c in claims) else 0
+    # Claims, not tokens: each clause must map to a source clause with no new range, actor,
+    # condition or qualifier (deslop_claims.py). No word floor: short text gets it too.
+    added = deslop_claims.check(text, texts)
+    print("\n".join(report(new, a.rewrite, len(texts)) + claim_report(claims)
+                    + deslop_claims.report(added, a.rewrite)))
+    return 1 if new or added or any(c[1] != "note" for c in claims) else 0
 
 
 def claim_report(claims):

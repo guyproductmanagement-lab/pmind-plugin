@@ -97,6 +97,10 @@ summary: floor 0/3  brain 2/3  oracle 3/3
 | `tasks/pick-skill-for-readout` | skill choice | `oracle.md` | Picks `stress` (type analysis) for a readout check before sharing |
 | `tasks/kpi-definition-home` | routing | `oracle.md` | Saves a metric definition as its own file in `knowledge/metrics/` |
 
+## Skill baselines
+
+`core/evals/baseline/` holds a second kind of eval: does a skill beat plain Claude at all? Each skill gets 3 frozen tasks, run with the skill and with no brain, graded by a blind judge. See [`baseline/README.md`](./baseline/README.md) and `core/scripts/baseline.py`.
+
 ## Adding cases
 
 - Start from real failures: each owner correction logged in `lessons.md` or `runs.md` becomes a case

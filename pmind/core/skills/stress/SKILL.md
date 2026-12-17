@@ -29,7 +29,7 @@ Never test whether the work is worth building or whether customers want it.
 4. **Two agents, one message, both background.** Paste the checks into each.
    - Reader agent (`audit`): the artifact text only. Brief below.
    - Fact agent (`research`): the artifact plus every source it cites. Brief below.
-5. **Filter.** Re-read every quoted line against the live text; drop holes whose quote does not match. Drop holes that break a ruling in the checks file. Drop holes the owner already ruled on for this artifact: `grep -n "<artifact id>" <run log>`. For a prd, drop holes about how the team builds something; that is the team's call. For a deck, drop every hole in a section owned by others (deck.md § Owned by others, the rows whose Kinds cell is `all`, the default, or names this deck's kind).
+5. **Filter.** Re-read every quoted line against the live text; drop holes whose quote does not match. Drop every hole on a line in an Open questions section (any heading named Open questions, any case): that section holds open questions by design. Drop every hole on a line that matches a line of a cited source or a source the run was given word for word (case and punctuation aside): the line says what the source says, so a reader or fact agent's wish for more detail there is not a hole. Get both lists with `py -3 core/scripts/stress_exempt.py <artifact file> <each source file>` (`python3` on Mac and Linux; save live text to a scratch file first) and drop every hole whose quoted line it prints. List both kinds of drop in the report's dropped list. Drop holes that break a ruling in the checks file. Drop holes the owner already ruled on for this artifact: `grep -n "<artifact id>" <run log>`. For a prd, drop holes about how the team builds something; that is the team's call. For a deck, drop every hole in a section owned by others (deck.md § Owned by others, the rows whose Kinds cell is `all`, the default, or names this deck's kind).
 6. **Report the gaps first**, one line each in plain words (bullets per PERSONAL.md § Writing taste, Bare lines), ranked by how long each would block the reader. Check numbers and the dropped list come after, short. Two artifacts in one run are two threads: report and ask each on its own, never hold one behind the other.
 7. **Fix**, once the owner says fix, or at once for the brain's own lines when PERSONAL.md § Autonomy setting is act and tell
    - Sort every hole: the owner's to decide, or fixable from a source
@@ -39,6 +39,7 @@ Never test whether the work is worth building or whether customers want it.
    - Lines the brain wrote: fix from a source. A fix that needs a fact nobody has is a cut, never a guess.
    - Lines the owner or a teammate wrote: never edit. Flag it as an owner call, in the form PERSONAL.md § Replies sets.
    - A fix never makes an item longer, unless the reader cannot act without the added words
+   - A too-wide claim is narrowed to the true scope its source holds ("two-way sync with Google Calendar; Outlook sync is one-way"), never fixed by cutting the item that makes it untrue. A fix never removes a true fact to make a line pass
    - Before proposing a replaced line, read the lines around it, so two sentences in a row do not open the same way
    - Do all work that needs no answer first. Ask the decisions as owner calls in the timing and form PERSONAL.md § Replies sets (default all together at the end; AGENTS.md § Output style), each option shown as the exact line it puts in the artifact.
    - Compare the fixed text line by line with the live text; put back any fact, reason or example the rewrite lost
@@ -126,7 +127,7 @@ Then one line: items that passed every check.
 ### changelog
 
 - Runs after the `release-notes` skill. The fact agent also gets the release-notes review file.
-- A fix never makes an item longer: cut a false or too-wide claim instead of qualifying it, and keep each line's conditions and scope words. The one exception is a setup step a customer cannot follow without the added words.
+- A fix never makes an item longer: cut a false claim instead of qualifying it, and keep each line's conditions and scope words. Two exceptions: a setup step a customer cannot follow without the added words, and a too-wide claim, which is narrowed to what shipped ("Outlook sync is one-way"), never fixed by dropping the item that made it too wide.
 - Any line changed: re-run the fact agent, then the reader agent. After the first full round, re-test only the changed lines.
 - Owner's-voice pass on the final post, after the last round: compare it with the voice examples (PERSONAL.md § Writing taste) and the last post the owner sent; keep their sent words where they still work, rewrite agent wording into theirs, and list each line changed for voice.
 
@@ -151,6 +152,7 @@ Then one line: items that passed every check.
 | Fixes the owner did not need went to them as asks | Step 7: rate each change for clarity, drop the no's |
 | A replace overwrote a slide the owner had just edited | Type notes, deck: re-read before each replace; 0 changes means stop |
 | Fix rounds made changelog items longer | Type notes, changelog: a fix never adds words, except a setup step |
+| A changelog fix cut Outlook from "all calendars sync both ways", dropping the shipped one-way limit | Step 7 and Type notes, changelog: narrow a too-wide claim to its true scope; never remove a fact to make a line pass |
 
 ## Learn and improve
 
