@@ -48,8 +48,10 @@ Read from `company/prototype.md` § Options. A missing section, a blank value or
    - Read the spec live; the live text beats a brain draft
 2. **Gate.** Build only on the owner's go, per AGENTS.md § Design before build.
    - A new idea mid-session follows PERSONAL.md § Autonomy setting, New idea mid-session (default save and ask: not a go; save it to the round log and ask)
+   - An extra the owner floats in the ask itself, hedged ("maybe", "might be nice", "not sure yet"), is a new idea too: build none of it, not as a variant file either; save it to the round log and ask
 3. **Turn the ask into items.** One item per new prototype, fix or look change.
    - Name the spec, ticket or owner message each item comes from, with the owner's words
+   - A fix item changes only what the ask names; other drift found on the way (hardcoded values, layout, QA misses) goes in the report as one line each, never into the file
    - Named reference ("like the old filter bar"): write the exact file, branch or site folder
    - Placement unclear: one owner call ("own page, or a tab on <page>?"), then start the rest
    - Pick each item's base from `prototype.md` § Bases by the kind of ask: the row whose kind matches; an ask that names no base gets the default row; a kind no row covers gets one owner call
@@ -182,6 +184,8 @@ For a project that changes how a product page looks or works. The spec comes aft
 | A new prototype went to the wrong base | Step 3: pick the base by the kind of ask from § Bases |
 | The owner was shown the landing page and could not tell what changed | Step 11 and § Opening: compare first, open the changed page |
 | A spec written before the build promised more than the prototype showed | § UI/UX project flow: spec after the build, then stress kind prd |
+| A hedged extra in the ask ("maybe", "not sure yet") was built as a variant file | Step 2: a hedged extra is a new idea, saved and asked, never built |
+| A fix also changed layout and shared styles the ask never named | Step 3: a fix item changes only what the ask names; other drift goes in the report |
 | Minutes of polish debugging held back a version that was ready | [`briefs.md`](./briefs.md) § Advanced, Stalled polish: 2 failed attempts, then ship what is ready |
 
 ## Learn and improve

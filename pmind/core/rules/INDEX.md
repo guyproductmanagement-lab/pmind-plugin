@@ -5,7 +5,11 @@ House rules, loaded when the workflow they cover runs. They are the brain's defa
 | File | Covers |
 | --- | --- |
 | [task-types.md](./task-types.md) | Output shape for ingest, synthesis, decision and blended asks |
-| [writing.md](./writing.md) | Writing for the reader, register, diagrams, PRD format, stale text, decision records |
+| [writing.md](./writing.md) | Writing for the reader, register, diagrams, PRD format, stale text, decision records; output style, the de-slop banlist, tightening and frozen text (from AGENTS.md) |
+| [how-to-work.md](./how-to-work.md) | The rest of AGENTS.md's How to work, Fan out, Design before build, Skills learn, task loop, Look before you ask, Verification and Never store or send |
+| [sources-and-homes.md](./sources-and-homes.md) | Lookup asks, the source order, the canonical home of each fact, Make nothing up, user patterns |
+| [any-agent-tool.md](./any-agent-tool.md) | Session start, commands, the skill table and the path-scoped rules for agent tools other than Claude Code |
+| [config-files.md](./config-files.md) | Every config file and what it holds |
 | [ticket-writing.md](./ticket-writing.md) | Tickets and projects: why, success criteria, plain words, no dates or people unless asked |
 | [chat-posts.md](./chat-posts.md) | How the owner posts in team chat; read before any post draft |
 | [data.md](./data.md) | Which system owns each number, how strong evidence is, checks before a number is quoted |

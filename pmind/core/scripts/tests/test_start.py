@@ -222,6 +222,10 @@ class StartTest(unittest.TestCase):
         self.assertNotIn("company/COMPANY.md § Design and prototypes", out)
         self.assertNotIn("§ Skill triggers", out)
 
+    def test_no_team_chat_needs_no_chat_handle(self):
+        out = self.run_start({"company.name": "Acme Notes", "tools.chat": "none"})
+        self.assertNotIn("Chat handle", out.split("Wrote ")[1])
+
     def test_end_report_is_short_once_the_needed_fields_are_filled(self):
         answers = dict(ANSWERS, **{"tools.tickets": "Linear", "tools.calendar": "none", "me.handle": "@sam",
                                    "gates.ask": "ticket tool", "install.quarters": "calendar; 2 weeks"})

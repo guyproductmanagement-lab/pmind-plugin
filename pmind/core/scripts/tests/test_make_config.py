@@ -135,7 +135,7 @@ class MakeConfigTest(unittest.TestCase):
                                                   "mcp__claude_ai_Google_Slides__", "mcp__linear-server__", "mcp__plugin_slack_slack__"])
         self.assertEqual(c["writeGates"]["deny"], ["mcp__claude_ai_Notion__", "mcp__notion__"], "both Notion routes")
         self.assertEqual(c["writing"], {"emDashes": "zero", "bareLines": False, "bulletPeriods": "drop", "bulletCeiling": 18,
-                                        "floorPercent": 25, "emoji": "allowed", "exclamation": "allowed", "prdHeaders": "all caps",
+                                        "floorPercent": 25, "draftTargetPercent": 40, "emoji": "allowed", "exclamation": "allowed", "semicolons": "allowed", "prdHeaders": "all caps",
                                         "neverWords": ["synergy", "circle back", "deep dive"], "deslop": "on ask"})
         self.assertEqual(c["index"], {"maxBytes": 12 * 1024, "maxLines": 120})
         self.assertEqual(c["draftsDir"], "drafts")

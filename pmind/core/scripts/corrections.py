@@ -6,6 +6,7 @@ Usage:
   corrections.py propose --since YYYY-MM-DD [--projects DIR ...] [--brain DIR] [--out PATH] [--today YYYY-MM-DD]
   corrections.py classify --text "owner message" [--prev "previous assistant reply"]
   corrections.py export  [--since YYYY-MM-DD] [--projects DIR ...] [--brain DIR] [--out PATH]
+  corrections.py edits   --since YYYY-MM-DD [--brain DIR] [--rev REV] [--window DAYS] [--out PATH]
   corrections.py homes   [--projects DIR ...] [--brain DIR] [--out PATH]
   corrections.py apply   <draft> --pick 1,3,5 [--brain DIR] [--today YYYY-MM-DD] [--dry-run]
   corrections.py apply   --counts <draft> [--brain DIR] [--today YYYY-MM-DD] [--dry-run]
@@ -22,6 +23,18 @@ else the first from that date; empty on the rest. A line recorded under a date, 
 day's first message of its skill. Sessions
 the exclude list matches are left out whole. Default out: <brain>/local/corrections-export.jsonl
 (git-ignored); `--out -` prints. export also writes corrections-homes.json next to it (see homes).
+After the message lines, export adds the owner's edits since the same date (see edits), one line each
+with kind "edit"; message lines carry no kind.
+
+edits reads the brain's git history (the brain folder must be the top of its own repo; else none): a
+commit whose message lacks the `Co-Authored-By: Claude` trailer is the owner's own; when it changes a
+file whose last change before it was an assistant commit (with the trailer) at most --window days earlier
+(default 14), that file is an edit record: kind "edit", id, file, date (the owner's commit day),
+assistant_commit, assistant_date, owner_commit, owner_date, days, subject (the owner commit's first
+line), hunks, before and after (the lines the owner removed and added, first 600 chars each). Skipped:
+generated files (logs, local/, runs.md, scores.md, INDEX.md, MEMORY.md, done logs, data and image
+files), binary diffs, whitespace-only changes and drafts the owner deleted. Default out: stdout as JSON
+lines; the counts go to stderr.
 
 homes lists every possible home with what it already holds: each `## ` item of the rule files and each
 memory file (<projects dir>/memory/*.md, MEMORY.md left out), with its Recurred dates, every date it
@@ -768,6 +781,122 @@ def export_rows(since: str, projects: list, brain: pathlib.Path, homes: list = N
     return rows, {"sessions": sessions, "excluded": skipped, "messages": len(rows)}
 
 
+EDIT_WINDOW = 14          # days: an owner commit this soon after the assistant's commit of a file is an edit of its draft
+EDIT_EXCERPT = 600        # chars of the before and after lines in an edit record
+ASSISTANT_RE = re.compile(r"^\s*Co-Authored-By:\s*Claude\b|Generated with \[?Claude Code", re.I | re.M)
+# generated, scored or logged files, never an owner's edit of a draft: run logs, scores, data, images, indexes
+EDIT_SKIP = re.compile(r"(?:^|/)(?:logs?|local|\.git|evals/results)/|(?:^|/)(?:runs|scores|INDEX|MEMORY|done-log[^/]*)\.md$"
+                       r"|\.(?:jsonl?|log|lock|csv|tsv|png|jpe?g|gif|webp|svg|pdf|zip|pptx|docx|xlsx)$", re.I)
+
+
+def git(brain: pathlib.Path, *args) -> str:
+    import subprocess
+    r = subprocess.run(["git", "-C", str(brain), *args], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    return r.stdout if r.returncode == 0 else ""
+
+
+def git_root(brain: pathlib.Path) -> bool:
+    """True when the brain folder is the top of its own git repo (a folder inside another repo is not)."""
+    top = git(brain, "rev-parse", "--show-toplevel").strip()
+    if not top:
+        return False
+    try:
+        return pathlib.Path(top).resolve() == brain.resolve()
+    except OSError:
+        return False
+
+
+def git_commits(brain: pathlib.Path, since: str, rev: str = "HEAD") -> list:
+    """Non-merge commits from EDIT_WINDOW days before the date on, oldest first: hash, date (the commit's own
+    day), subject, assistant (the Claude trailer is in the message), files [(status, path, old path)]."""
+    start = (dt.date.fromisoformat(since) - dt.timedelta(days=EDIT_WINDOW)).isoformat()
+    out = git(brain, "log", rev, "--no-merges", "--reverse", f"--since={start}", "-M", "--name-status",
+              "--date=format:%Y-%m-%d", "--format=%x1e%H%x1f%ad%x1f%B%x1d")
+    commits = []
+    for rec in out.split("\x1e")[1:]:
+        head, _, files = rec.partition("\x1d")
+        h, d, body = (head.split("\x1f", 2) + ["", ""])[:3]
+        fl = []
+        for line in files.strip().splitlines():
+            parts = line.split("\t")
+            if len(parts) >= 2 and parts[0]:
+                st = parts[0][0]
+                fl.append((st, parts[-1], parts[1] if st in "RC" and len(parts) == 3 else parts[-1]))
+        commits.append({"hash": h, "date": d, "subject": body.strip().splitlines()[0] if body.strip() else "",
+                        "assistant": bool(ASSISTANT_RE.search(body)), "files": fl})
+    return commits
+
+
+def diff_sides(brain: pathlib.Path, commit: str, path: str, old: str) -> tuple:
+    """(removed lines, added lines, hunks) of one file in one commit, None when the diff is binary."""
+    num = git(brain, "diff", "--numstat", "-M", f"{commit}^", commit, "--", old, path)
+    if num.startswith("-\t-"):
+        return None
+    text = git(brain, "diff", "-U0", "-M", f"{commit}^", commit, "--", old, path)
+    before, after, hunks = [], [], 0
+    for line in text.splitlines():
+        if line.startswith("@@"):
+            hunks += 1
+        elif line.startswith("-") and not line.startswith("---"):
+            before.append(line[1:])
+        elif line.startswith("+") and not line.startswith("+++"):
+            after.append(line[1:])
+    return before, after, hunks
+
+
+def cut(lines: list, limit: int = EDIT_EXCERPT) -> str:
+    text = "\n".join(lines).strip()
+    return text if len(text) <= limit else text[:limit - 3].rstrip() + "..."
+
+
+def edit_rows(since: str, brain: pathlib.Path, rev: str = "HEAD", window: int = EDIT_WINDOW) -> tuple:
+    """The owner's edits of the assistant's drafts, from git history: a commit without the Claude trailer
+    (the owner's own) that changes a file whose last change before it was an assistant commit (with the
+    trailer) at most `window` days earlier. One record per file: kind "edit", the before and after lines
+    of the owner's diff, both commits and dates. Skipped and counted: generated files (EDIT_SKIP), binary
+    diffs, whitespace-only changes, and drafts the owner deleted."""
+    stats = {"owner_commits": 0, "edits": 0, "skipped_generated": 0, "skipped_binary": 0, "skipped_deleted": 0,
+             "skipped_whitespace": 0}
+    if not git_root(brain):
+        return [], stats
+    last = {}                  # path -> the last commit that touched it
+    rows = []
+    for c in git_commits(brain, since, rev):
+        owner = not c["assistant"] and c["date"] >= since
+        if owner:
+            stats["owner_commits"] += 1
+        for st, path, old in c["files"]:
+            prev = last.get(old)
+            if owner and prev and prev["assistant"] and st in "MRD":
+                days = (dt.date.fromisoformat(c["date"]) - dt.date.fromisoformat(prev["date"])).days
+                if 0 <= days <= window:
+                    if st == "D":
+                        stats["skipped_deleted"] += 1
+                    elif EDIT_SKIP.search(path):
+                        stats["skipped_generated"] += 1
+                    else:
+                        sides = diff_sides(brain, c["hash"], path, old)
+                        if sides is None:
+                            stats["skipped_binary"] += 1
+                        elif "".join(sides[0]).split() == "".join(sides[1]).split() or not (sides[0] or sides[1]):
+                            stats["skipped_whitespace"] += 1
+                        else:
+                            before, after, hunks = sides
+                            rows.append({"kind": "edit", "id": f"edit-{c['hash'][:8]}-{len(rows) + 1}", "file": path,
+                                         "date": c["date"], "assistant_commit": prev["hash"][:10],
+                                         "assistant_date": prev["date"], "owner_commit": c["hash"][:10],
+                                         "owner_date": c["date"], "days": days, "subject": c["subject"],
+                                         "hunks": hunks, "before": cut(before), "after": cut(after)})
+            if st == "D":
+                last.pop(path, None)
+            else:
+                if old != path:
+                    last.pop(old, None)
+                last[path] = c
+    stats["edits"] = len(rows)
+    return rows, stats
+
+
 def scores_brain(brain: pathlib.Path):
     import scores
     return scores, scores.Brain(brain, dt.date.today(), scores.DEFAULT_MONTHS, pathlib.Path("."))
@@ -1226,6 +1355,12 @@ def main(argv=None) -> int:
     e.add_argument("--projects", action="append")
     e.add_argument("--brain", default=str(DEFAULT_BRAIN))
     e.add_argument("--out")
+    ed = sub.add_parser("edits")
+    ed.add_argument("--since", required=True)
+    ed.add_argument("--brain", default=str(DEFAULT_BRAIN))
+    ed.add_argument("--rev", default="HEAD")
+    ed.add_argument("--window", type=int, default=EDIT_WINDOW)
+    ed.add_argument("--out")
     c = sub.add_parser("classify")
     c.add_argument("--text", required=True)
     c.add_argument("--prev", default="")
@@ -1291,10 +1426,24 @@ def main(argv=None) -> int:
         print("--since must be YYYY-MM-DD", file=sys.stderr)
         return 2
     brain = pathlib.Path(a.brain).resolve()
+    if a.cmd == "edits":
+        rows, stats = edit_rows(a.since, brain, a.rev, a.window)
+        body = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+        if a.out and a.out != "-":
+            pathlib.Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+            pathlib.Path(a.out).write_text(body, encoding="utf-8")
+            print(a.out)
+        else:
+            sys.stdout.write(body)
+        print(f"# {stats}", file=sys.stderr)
+        return 0
     projects = [pathlib.Path(p) for p in a.projects] if a.projects else (config_projects(brain) or default_projects(brain))
     if a.cmd == "export":
         homes = known_homes(brain, memory_dirs(projects))
         rows, stats = export_rows(a.since, projects, brain, homes)
+        edits, estats = edit_rows(a.since, brain)
+        rows += edits
+        stats["edits"] = estats["edits"]
         body = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
         if a.out == "-":
             sys.stdout.write(body)

@@ -8,7 +8,7 @@ Kestrin: "weekly changelog"
 
 ## What it does
 
-1. Reads the scope: no `Changelog scope:` line, so the default preset, New features then Integration improvements
+1. Reads the scope: no `Changelog scope:` line, so the default preset, New features, Improvements, then Integration improvements
 2. One agent per source reads #launches and the ticket tool for 2026-11-13 to 2026-11-20
 3. Keeps what every customer has, live in production; the phone version is behind a flag, so it goes to the review list
 4. Writes the long version, the short post and the review list; runs `/deslop` and the `stress` skill, type changelog

@@ -33,7 +33,7 @@ No employer right now? Answer `none` to the company name. COMPANY.md then says `
 | `core/templates/` | Shapes for recurring artifacts |
 | `knowledge/`, `decisions/` | Canonical content: one home per concept |
 | `source/` | Verbatim inputs: the audit trail behind every claim |
-| `.claude/hooks/` | The provenance hook on writes under `knowledge/` and `decisions/` |
+| `.claude/hooks/` | The provenance hook on writes under `knowledge/` and `decisions/`; the automatic de-slop hook (`deslop_auto.py`) at each prompt and turn end |
 | `drafts/`, `notes/`, `archive/` | Working drafts, raw notes, done work |
 | `self/` | Optional, private notes on career and goals |
 | `core/scripts/` | Start, config, connect, uninstall, selftest, de-slop and ship scripts, and the MCP server ([`mcp.md`](./mcp.md)) |
@@ -189,7 +189,7 @@ More on what to say and what runs: [`workflows.md`](./workflows.md).
 - **§ (section sign)**: "COMPANY.md § Work tools" means the section headed Work tools in COMPANY.md
 - **The owner**: the PM named in `personal/PERSONAL.md` § Owner; the person the brain works for
 - **Engine, engine text**: the files that come with pmind, such as the rules, skills, templates and scripts, as against the files you own, such as your config, `knowledge/` and `decisions/`. [`core/installer/manifest.json`](../core/installer/manifest.json) says which is which. The selftest step `engleaks` checks the engine files for your names
-- **Canonical home, one home**: the single file that holds a fact; every other file links to it. The table is in [`AGENTS.md`](../AGENTS.md) § One home per fact
+- **Canonical home, one home**: the single file that holds a fact; every other file links to it. The table is in [`core/rules/sources-and-homes.md`](../core/rules/sources-and-homes.md) § One home per fact
 - **Task type A, B, C**: how the brain sorts a request, which sets the answer's shape. A is ingest (file a new input), B is synthesis (answer from what is held), C is a decision. See [`core/rules/task-types.md`](../core/rules/task-types.md)
 - **VOC**: voice of the customer. One digest per customer call in `knowledge/users/voc/`, one row each in its INDEX
 - **Source tag**: the `[src: ...]` label at the end of an evidence line that says where it came from: a file link, code, a measurement, someone's word, the owner's hunch, a known pattern or this chat. The provenance hook checks titles and source tags on every write under `knowledge/` and `decisions/`; the tags are in [`decisions/_SCHEMA.md`](../decisions/_SCHEMA.md)
@@ -206,7 +206,7 @@ More on what to say and what runs: [`workflows.md`](./workflows.md).
 - **Skill packs**: open-source framework skills (pre-mortem, battlecards, pricing) added as Claude Code plugins next to the brain, under the same gates ([`skill-packs.md`](./skill-packs.md))
 - **Mods**: optional Claude Code plugins in `core/mods/` whose hooks turn rules into checks on every tool call ([`mods.md`](./mods.md))
 - **De-slop**: the cut that removes filler and AI voice without losing a fact; `/deslop` runs it
-- **Banlist**: the words and patterns de-slop removes, in [`AGENTS.md`](../AGENTS.md) § De-slop, the banlist
+- **Banlist**: the words and patterns de-slop removes, in [`core/rules/writing.md`](../core/rules/writing.md) § De-slop, the banlist
 - **Floor**: the share of words a tightening pass must still cut, from PERSONAL.md § Tightening strength. Also the facts a pass may never cut: numbers, names, tickets, meaning-changing caveats
 - **Frozen text**: words you or a teammate wrote; they stay byte for byte, and the brain tells you when one reads wrong instead of fixing it
 - **Bare lines**: a PERSONAL.md writing option. Yes means answers and copy-ready cells have no leading dash; trailing periods are the Bullet periods row

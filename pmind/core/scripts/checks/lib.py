@@ -102,6 +102,8 @@ def parse_rows(data) -> list[dict]:
                     compile_rx(row[field], flags)
                 except (re.error, TypeError) as err:
                     raise RowError(f"{where}: {field}: {err}") from None
+        if "kinds" in row and not (isinstance(row["kinds"], list) and row["kinds"] and all(isinstance(k, str) and k for k in row["kinds"])):
+            raise RowError(f"{where}: kinds must be a list of ship kinds")
         if "minWords" in row and not isinstance(row["minWords"], int):
             raise RowError(f"{where}: minWords must be an int")
         for field in ("whenConfig", "unlessConfig"):

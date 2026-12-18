@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
-# PostToolUse wrapper for validate_brain_file.py.
-# Starts Python only when the payload names a .md file under knowledge/ or decisions/,
-# so every other write costs one bash call. Passes the payload and the exit code through.
+# PostToolUse and PreToolUse wrapper for validate_brain_file.py.
+# Starts Python only when the payload names a file the script checks: after a write, a .md file under
+# knowledge/ or decisions/, or anything under source/; before a write or a Bash call, a scoring file
+# (the lock). Every other call costs one bash call. Passes the payload and the exit code through.
 payload="$(cat)"
 case "$payload" in
-  *knowledge[/\\]*.md*|*decisions[/\\]*.md*) ;;
+  *'"hook_event_name":"PreToolUse"'*|*'"hook_event_name": "PreToolUse"'*)
+    case "$payload" in
+      *evals*|*checks*|*hooks*|*selftest*|*baseline.py*|*scripts[/\\]tests*) ;;
+      *) exit 0 ;;
+    esac ;;
+  *knowledge[/\\]*.md*|*decisions[/\\]*.md*|*source[/\\]*) ;;
   *) exit 0 ;;
 esac
 # The folder of this script without a subshell (each costs a fork, slow in Git Bash).

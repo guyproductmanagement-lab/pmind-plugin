@@ -43,6 +43,7 @@ The check library's one data format. Pattern rows live here as data, never as co
 | `unlessPrompt` | no | regex | the check is off when a line of the owner's prompt matches |
 | `whenTool` | no | regex | runs only when a tool called this turn matches by name |
 | `unlessTool` | no | regex | off when a tool called this turn matches by name |
+| `kinds` | no | [string] | ship tier only: the row runs only on drafts of these ship.py kinds (`post`, `ticket`, `deck`, `changelog`, `page`); the hook readers ignore it |
 | `minWords` | no | int | runs only when the scoped text has more words than this |
 | `whenConfig` | no | {dotted key: [string]} | runs only when each brain.config.json value named (lower-cased; a bool reads `true` or `false`) is one of the listed values; a missing value never matches. The em dash rows use `writing.emDashes` |
 | `unlessConfig` | no | {dotted key: [string]} | off when a brain.config.json value named is one of the listed values; a missing value never matches, so the row runs. The emoji row uses `writing.emoji` |

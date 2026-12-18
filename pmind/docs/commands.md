@@ -30,4 +30,4 @@ Commands start with `/`. The rest run when you ask in plain words, such as "stre
 | `/start`, `/gates`, `/deslop`, `/selftest` | Setup by talking; turn checks on, off or later; cut a draft hard without losing a fact; run every self-test |
 | brain-audit | The whole brain checked for what to keep, merge, archive or fix |
 
-Skill files and when each loads: [`AGENTS.md`](../AGENTS.md) § Commands and skills in any agent tool. Templates for PRDs, kickoffs, 1:1s and more: [`core/templates/INDEX.md`](../core/templates/INDEX.md).
+Skill files and when each loads: [`core/rules/any-agent-tool.md`](../core/rules/any-agent-tool.md) § Commands and skills in any agent tool. Templates for PRDs, kickoffs, 1:1s and more: [`core/templates/INDEX.md`](../core/templates/INDEX.md).

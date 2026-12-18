@@ -33,7 +33,8 @@ prune runs score (so it writes the scoreboard too), then drafts/<today>-prune.md
 keeps breaking (first, with its dates: needs a check or a sharper rule), harmful, stale, unused, skills that do not
 beat plain Claude (knowledge/org/baseline.md, from baseline.py; the owner keeps, changes or cuts), near-duplicate rule lines (near_dup.py), lesson merges (lesson lines of every
 lessons file, same file or not, whose rules are one rule: the survivor and the summed counts), dead cites
-(check_cites.py, plus files a lesson line names that no longer exist), ready to promote; each line is what | evidence | proposed action. It moves, archives and deletes nothing: the
+(check_cites.py, plus files a lesson line names that no longer exist), over size budget (size_budget.py: the
+always-loaded total or a skill, lessons or digest file past its token budget; never cut automatically), ready to promote; each line is what | evidence | proposed action. It moves, archives and deletes nothing: the
 owner picks, and archiving follows .claude/rules/drafts-and-archiving.md. Then it sets the Last run cell of the
 Brain prune row of knowledge/org/recurring-reads.md to today, and changes nothing else there.
 
@@ -107,6 +108,7 @@ sys.path.insert(0, str(HERE / "checks"))
 
 import startup  # noqa: E402  (section, field, front matter, rules roots: one reader of each)
 import baseline  # noqa: E402  (the skill-baseline board: skills that do not beat plain Claude)
+import size_budget  # noqa: E402  (loaded files past their token budget)
 
 STALE_DAYS = 60          # PERSONAL.md § Cadence settings "Prune stale after: <N> days" overrides
 LESSON_STALE_DAYS = 90   # a count-1 lesson not in skill, older than this, is stale
@@ -1031,7 +1033,9 @@ def lesson_dead_cites(b: Brain, entries: list[dict]) -> list[tuple]:
             seen.add(key)
             base_ = name.rsplit("/", 1)[-1].rsplit(".", 1)[0]
             lead = "-".join(base_.split("-")[:2])
-            hint = sorted(f for f in files if f.rsplit("/", 1)[-1].startswith(lead) and lead != base_)[:1]
+            # a test or eval fixture is a copy, never the file the lesson meant: list it last
+            hint = sorted((f for f in files if f.rsplit("/", 1)[-1].startswith(lead) and lead != base_),
+                          key=lambda f: (f.startswith("core/evals/") or "/fixtures/" in f, f))[:1]
             out.append((e["file"], e["line"], name, hint[0] if hint else ""))
     return out
 
@@ -1075,11 +1079,17 @@ def prune_text(b: Brain, res: dict) -> str:
     for f, n, name, hint in lesson_dead_cites(b, entries):
         add(f"dead cite: {f}:{n}", f"lesson names {name}, no such file now" + (f"; nearest {hint}" if hint else ""),
             f"repoint to {hint}" if hint else "fix or drop the name")
+    for o in size_budget.over_budget(b.root, b.person, b.company):
+        where = f"; largest: {o['parts']}" if o.get("parts") else ""
+        add(f"over size budget: {o['path']}",
+            f"{o['tokens']} tokens, budget {o['budget']} ({o['kind']}; {size_budget.TOKENS_NOTE}){where}",
+            "owner: move rarely used sections behind a pointer to a sibling file or merge repeated text; "
+            "never cut automatically")
     for i in sorted([i for i in items if base(i["verdict"]) == "promote"], key=rank):
         add(f"promote: {i['item']}", f"{i['why']}; {i['where']}", i["action"])
     head = [f"# Prune candidates {b.today.isoformat()}", "",
             f"From `core/scripts/scores.py prune`, scoreboard {SCORES_REL} of the same run. Ranked: keeps breaking, harmful, stale, "
-            "unused, skills that do not beat plain Claude, near-duplicates, lesson merges, dead cites, ready to promote. "
+            "unused, skills that do not beat plain Claude, near-duplicates, lesson merges, dead cites, over size budget, ready to promote. "
             "Each line: what | evidence | proposed action.", ""]
     extra = []
     if len(pairs) > NEAR_DUP_MAX:

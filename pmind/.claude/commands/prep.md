@@ -18,7 +18,7 @@ Input: a person (`/prep <first-last>`), a meeting name, or a meeting type (`/pre
    - What they are still waiting on, and the worry they raised last that nobody answered, with dates
    - What the owner owes them, with a date or an explicit drop; for a customer, each open promise to their account, past due first
    - Decisions since the last touch that affect them
-   - 3 to 5 questions or talking points, each tied to a file. Drop any already asked where it would be asked ([`AGENTS.md`](../../AGENTS.md) § Look before you ask)
+   - 3 to 5 questions or talking points, each tied to a file and naming it. Drop any already asked where it would be asked ([`core/rules/how-to-work.md`](../../core/rules/how-to-work.md) § Look before you ask). The template's standing talking points (feedback, what the team needs) are not among them: leave them out unless the owner asks for the full agenda
    - One flag if a high-influence person's stakeholder file shows `## Last contact` 3+ weeks ago
 6. **Hand it over** in the chat. Save it to `drafts/YYYY-MM-DD-prep-<slug>.md` only if the owner asks, or in draft mode.
 
@@ -35,7 +35,7 @@ Input: a person (`/prep <first-last>`), a meeting name, or a meeting type (`/pre
 - Motives and style are interpretations: say so and link the source
 - Career and personal talks: warm talking points only; never a file of evidence about a person
 - Never send an agenda, invite or message (COMPANY.md § Write gates)
-- Never read `self/` unless the owner asks
+- Never read `self/` unless the owner asks: search only the folders the steps name, never `grep -r` or `ls -R` from the brain root, which reads `self/`
 
 ## Learn and improve
 

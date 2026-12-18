@@ -37,7 +37,7 @@ Worked example: [`examples.md`](./examples.md).
    - Drift: work that crosses a clause with nobody saying so
    - Divergence: a decision that overrides a clause and states why; surface it, never as a contradiction
    - Watch item: a one-off signal. Log it; never promote it.
-5. **Apply the tension bar** (AGENTS.md § User patterns and tensions) before drafting a new tension:
+5. **Apply the tension bar** (core/rules/sources-and-homes.md § User patterns and tensions) before drafting a new tension:
    - 2 or more independent sources
    - Survives the correlation check
    - Changes a decision

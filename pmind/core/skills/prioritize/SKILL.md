@@ -17,7 +17,7 @@ Score = impact x confidence / effort. One row per candidate.
 | Field | Values | Read from |
 | --- | --- | --- |
 | Impact | 3 moves a KPI or outcome in `knowledge/strategy.md`; 2 helps one; 1 neither | strategy, `knowledge/metrics/INDEX.md` |
-| Confidence | 1.0 decision, customer evidence or measured data; 0.8 one source or a stakeholder; 0.5 intuition or market signal only | `AGENTS.md` § Which source wins, the hypothesis file |
+| Confidence | 1.0 decision, customer evidence or measured data; 0.8 one source or a stakeholder; 0.5 intuition or market signal only | `core/rules/sources-and-homes.md` § Which source wins, the hypothesis file |
 | Effort | 1 days; 2 weeks; 3 a quarter or more | the team's estimate; unknown counts as 3 |
 | Account value | the Weight of the themes behind the candidate: accounts, known ARR, unknown count, top tiers | `discovery` skill § Account weight, `knowledge/gtm/accounts.md` |
 
@@ -60,7 +60,7 @@ Task type C ([`../../rules/task-types.md`](../../rules/task-types.md)). Input: a
    - "Synthesize, then decide": the case first (task type B), pause for the owner, then this section
    - One choice to record: go on
 8. **Draft from the trail.** Write `decisions/YYYY-MM-DD-<slug>.md`. Choices on the table are the top candidates; Backing evidence comes from step 3, each bullet ending in a source tag. What lost goes under Out of scope.
-9. **Reopen if.** Name an observable signal: a KPI crossing a value, a named person withdrawing, a date. "If things change" is not one.
+9. **Reopen if.** Name an observable signal: a KPI crossing a value, a named person withdrawing, a date. "If things change" is not one. A date is one a source or the owner gives, in their words ("before Q2" stays "before Q2"); never turn a quarter or a relative date into a calendar date the sources lack.
 10. **Gaps go under Still unknown**, with counts of sources ("2 accounts, mixed views") and anything inferred.
 11. **State pending** unless the owner said it is decided.
 12. **Run the schema's pre-save check:** rows and tags counted and equal, links resolve, State from the schema's table.
@@ -76,6 +76,7 @@ Task type C ([`../../rules/task-types.md`](../../rules/task-types.md)). Input: a
 | A strategy conflict was dropped quietly | Score, flag, let the owner pick |
 | An ask from many small accounts outranked one from the accounts that pay most | Account value lifts impact; the report names the lift |
 | Decisions had untagged evidence and vague reverse conditions | Steps 8, 9 and 12 |
+| A reopen condition turned "before Q2" into a calendar date no source gave | Step 9: a date as the source gives it |
 | A decision resolved a hypothesis that stayed open | Step 13 |
 
 ## Sources

@@ -51,6 +51,11 @@ test('pageOpen: what counts as opening a page for viewing', () => {
   for (const c of not) expect([c, pageOpen(c)]).toEqual([c, undefined])
   expect(pageOpen(sh('wmux markdown /d/x/plan.md'))?.wmux).toBe(true)
   expect(pageOpen(sh('start chrome http://localhost:1'))?.wmux).toBe(false)
+  // A headless render or screenshot shows the owner nothing (round 6 eval: 15 such false hits)
+  expect(pageOpen(sh('"/c/Program Files/Google/Chrome/Application/chrome.exe" --headless=new --screenshot=a.png "file:///D:/x/a.html"'))).toBeUndefined()
+  // No browser named: the default viewer
+  expect(pageOpen({ tool: 'PowerShell', command: 'Start-Process "D:\\x\\answer.pdf"' })?.viewer).toBe(true)
+  expect(pageOpen(sh('cmd //c start chrome "file:///D:/x/a.html"'))?.viewer).toBe(false)
 })
 
 test('asksOpen and openFault: an open word asks; "what is open" does not; the wmux pane is a fault even when asked', () => {
@@ -62,6 +67,7 @@ test('asksOpen and openFault: an open word asks; "what is open" does not; the wm
   expect(openFault(chrome, 'open it')).toBeUndefined()
   expect(openFault(pane, 'open it')).toBe('wmux pane')
   expect(openFault(pane, undefined)).toBe('unasked')
+  expect(openFault({ what: 'x', wmux: false, viewer: true }, 'open it')).toBe('default viewer')
 })
 
 test('open-unasked is off with no mode: no fire, no note', async ($, on) => {

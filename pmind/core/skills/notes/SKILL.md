@@ -33,7 +33,7 @@ Stay in the mode across turns until an exit word.
 4. **Live meeting.** While the owner dictates calls from a meeting, keep writing notes. Do not edit the artifact per call. Keep one running section per person and one for what still needs folding in.
 5. **On "build"**, apply the whole set of notes in one pass, build, and name the check run. A note with no clear home: [`../../rules/unclear-items.md`](../../rules/unclear-items.md)
 6. **On exit,** return to normal work. Notes stay raw until the owner asks for something.
-   - Notes taken in a meeting, once the owner asks to file them: copy that meeting's lines verbatim to `source/meetings/YYYY-MM-DD-<slug>.md` (header: the owner's notes, the date, who attended) before any digest, then run `/ingest` on that copy. The digest's Source links the `source/` copy; the provenance hook blocks one that links `notes/`. The `notes/` file stays as it is
+   - Notes taken in a meeting, once the owner asks to file them: copy that meeting's lines verbatim to `source/<kind>/YYYY-MM-DD-<slug>.md`, the kind from [`/ingest`](../../../.claude/commands/ingest.md)'s kind table (an internal meeting: `meetings/`; a customer or user call: `interviews/`), header: the owner's notes, the date, who attended, each only as the notes give it (no title or company the notes lack; the reliability tag `core/rules/discovery.md` asks for stays), before any digest, then run `/ingest` on that copy. The digest's Source links the `source/` copy; the provenance hook blocks one that links `notes/`. The `notes/` file stays as it is
 7. **Commit** the notes file at exit
 
 ## Notes to self mid-session
@@ -51,7 +51,8 @@ Stay in the mode across turns until an exit word.
 | Edited the artifact after every dictated call | Steps 4 and 5: notes first, build on "build" |
 | Acted on a note to self that touched a customer account | Notes to self: ask first |
 | Notes tightened or reworded | Step 2: byte for byte |
-| Meeting digest linked `notes/` and the provenance hook blocked it | Step 6: copy the meeting's lines to `source/meetings/` first |
+| Meeting digest linked `notes/` and the provenance hook blocked it | Step 6: copy the meeting's lines to `source/<kind>/` first |
+| Step 6 sent a customer call to `source/meetings/`, where /ingest's kind table puts it in `interviews/` | Step 6: the kind comes from /ingest's table |
 
 ## Learn and improve
 

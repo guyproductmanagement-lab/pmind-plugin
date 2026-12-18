@@ -22,7 +22,13 @@ fi
 if [ -n "$(git status --porcelain)" ]; then
   echo "deploy: the clone has changes; run this in a fresh clone" >&2; exit 1
 fi
-git config user.email >/dev/null || { echo "deploy: set your git name and email first (docs/install.md § Prerequisites)" >&2; exit 1; }
+if ! git config user.email >/dev/null || ! git config user.name >/dev/null; then
+  echo "deploy: git needs your name and email first (the brain is a repo and makes commits). Once per machine:" >&2
+  echo '  git config --global user.name "Your Name"' >&2
+  echo '  git config --global user.email "you@example.com"' >&2
+  echo "Then run this again." >&2
+  exit 1
+fi
 if git remote get-url origin >/dev/null 2>&1 && ! git remote get-url upstream >/dev/null 2>&1; then
   git remote rename origin upstream
   git branch --unset-upstream 2>/dev/null || true

@@ -152,6 +152,12 @@ REWRITES = [
                                     r"let me know if you|feel free to reach out|happy to help|"
                                     r"hope that makes sense)\b[^.!?\n]*[.!?][ \t]*", re.I | re.M), "",
      "chatbot artifact, sentence only"),
+    # A chatbot opener ("Certainly!", "Sure!", "Great question!") at the start of a line or a sentence.
+    # Only the interjection with its "!" goes: the sentence after it stays. "certainly" inside a
+    # sentence is an ordinary adverb and is left alone. Missed on a test reply (R5 research, 2026-12-17).
+    ("chatbot-opener", re.compile(r"(?:(?<=[.!?])[ \t]+|^[ \t]*)(?:Certainly|Sure|Absolutely|Of course|"
+                                  r"Great question|Good question)![ \t]*", re.M), "",
+     "chatbot opener"),
 
     # Trailing period on a bullet, only when the Bullet periods setting is drop (STYLE_RULES).
     # MUST run after the substitutions above, or a deleted tail leaves a stranded period.
@@ -190,7 +196,8 @@ CALLABLE_REPL = {"bullet-trailing-period": _bullet_period}
 # WRITING SETTINGS. The owner's taste, from brain.config.json `writing` (PERSONAL.md § Writing taste
 # and § Tightening strength). STYLE_DEFAULT is what a brain with no setting gets: nothing here
 # imposes one person's punctuation.
-STYLE_DEFAULT = {"emDashes": "allowed", "bareLines": False, "bulletCeiling": 30, "bulletPeriods": "keep"}
+STYLE_DEFAULT = {"emDashes": "allowed", "bareLines": False, "bulletCeiling": 30, "bulletPeriods": "keep",
+                 "semicolons": "allowed", "exclamation": "allowed"}
 EM_DASH_VALUES = ("allowed", "avoid", "zero")
 CONFIG_NAME = "brain.config.json"
 
@@ -219,6 +226,12 @@ def style_of(writing=None):
     bp = str(w.get("bulletPeriods", "")).strip().lower()
     if bp in ("keep", "drop"):
         st["bulletPeriods"] = bp
+    sc = str(w.get("semicolons", "")).strip().lower()
+    if sc in ("allowed", "avoid"):
+        st["semicolons"] = sc
+    ex = str(w.get("exclamation", "")).strip().lower().replace("-", " ")  # fixtures write greetings-and-titles
+    if ex in ("allowed", "none", "greetings and titles"):
+        st["exclamation"] = ex
     return st
 
 
@@ -434,7 +447,51 @@ def flag_spaced_hyphen(text, style=None):
             yield n, line.strip()[:90], "spaced hyphen, check it is not a swapped em dash"
 
 
-# The words AGENTS.md § De-slop, the banlist names outright: promotional adjectives, AI vocabulary
+# Semicolons and exclamation marks, as PERSONAL.md § Writing taste sets them (config writing.semicolons,
+# writing.exclamation). "TL;DR" is a label, not a semicolon: the judge once read it as one. An HTML entity
+# (&amp;) and code are not prose.
+TLDR = re.compile(r"\bTL;DR\b", re.I)
+ENTITY = re.compile(r"&#?\w+;")
+GREETING = re.compile(r"^\W*(?:hey|hi|hello|dear|good (?:morning|afternoon|evening))\b", re.I)
+
+
+def _prose_lines(text):
+    masked = S.fence_mask(text)
+    for n, line in enumerate(text.split("\n"), 1):
+        if n not in masked:
+            yield n, S.CODE_SPAN.sub("X", line)
+
+
+def flag_semicolons(text, style=None):
+    """A semicolon in prose when the Semicolons setting is avoid: two sentences, or a comma."""
+    if style_of(style)["semicolons"] != "avoid":
+        return
+    for n, line in _prose_lines(text):
+        if ";" in ENTITY.sub("X", TLDR.sub("X", line)):
+            yield n, line.strip()[:90], "semicolon; split it into two sentences or use a comma"
+
+
+def _title_line(line):
+    s = line.strip()
+    return bool(S.HEADING.match(line)) or (s.startswith("**") and s.rstrip("!").rstrip().endswith("**")) \
+        or (s.startswith("**") and s.endswith("**"))
+
+
+def flag_exclamations(text, style=None):
+    """"!" when the Exclamation marks setting is none (every one) or greetings and titles (any other line).
+    A markdown image's "![" is not one."""
+    mode = style_of(style)["exclamation"]
+    if mode == "allowed":
+        return
+    for n, line in _prose_lines(text):
+        if "!" not in line.replace("![", "["):
+            continue
+        if mode == "greetings and titles" and (_title_line(line) or (GREETING.match(line) and len(line.split()) <= 6)):
+            continue
+        yield n, line.strip()[:90], f"exclamation mark, the setting is {mode}"
+
+
+# The words core/rules/writing.md § De-slop, the banlist names outright: promotional adjectives, AI vocabulary
 # (leverage only as a verb; its noun is plain prioritisation talk), announced importance,
 # signposts and summary closers. Flagged, not rewritten: "crucial" or "enhance" has no swap that
 # is right in every sentence. Before this flag, deslop.py knew only the words with an exact
@@ -446,6 +503,8 @@ BANLIST_WORDS = re.compile(
     r"|multi-?faceted|vital(?:ly)?|paramount|synerg(?:y|ies|istic)"
     r"|important to (?:note|remember|mention)|worth noting|in conclusion|let['’]s dive in"
     r"|experts (?:argue|say|agree)|serves as|utm_source=chatgpt\.com|contentReference)\b"
+    # Counted announcements and "here's" (the banlist names both): "Here are the three key points".
+    r"|(?:^[^\w\n]*|(?<=[.!?] ))here(?:['’]s| are| is)\b(?: (?:the|my|our|your))?(?: (?:\d+|two|three|four|five|six|seven|eight|nine|ten))?"
     r"|\b(?:to|can|could|will|would|should|must|may|might|we|you|they|I|and|or|helps?|lets?) leverage\b"
     r"|\bleverage (?=(?:the|our|your|their|its|this|these|that|those|existing|it|them|every|each|all)\b)"
     r"|\bleveraged\b",
@@ -485,13 +544,15 @@ FLAGS = [
      ("ticket", "answer", "artifact")),
     ("spaced-hyphen", flag_spaced_hyphen, "possible em dash substitute", "any", None),
     ("em-dash", flag_em_dash, "em dash, the setting says avoid", "any", None),
+    ("semicolon", flag_semicolons, "semicolon, the setting says avoid", "any", None),
+    ("exclamation", flag_exclamations, "exclamation mark the setting does not allow", "any", None),
 ]
 
 DESTS = ("internal", "artifact", "ticket", "answer")
 # Kinds whose ## headings are their shape (PRD sections, deck slides); bold-leadins skips them.
 SHAPED_KINDS = ("prd", "deck")
 KIND_AWARE = {"bold-leadins"}
-STYLE_AWARE = {"long-bullet", "spaced-hyphen", "em-dash"}
+STYLE_AWARE = {"long-bullet", "spaced-hyphen", "em-dash", "semicolon", "exclamation"}
 # Older names still accepted. "linear" was the first ticket tool this was written for.
 DEST_ALIASES = {"linear": "ticket"}
 

@@ -35,7 +35,7 @@ Input: the canonical file, never a `drafts/` copy. `/publish <path>`:
 8. **Record the link** the same turn, with the date; never inside a spec, whose bytes are its stress receipt:
    - A PRD: the feature file § Related files, on its PRD line: `, published <link>`
    - A decision: its record
-   - A post-launch review: the launch watch § Verdict, after the Review line (AGENTS.md § One home per fact)
+   - A post-launch review: the launch watch § Verdict, after the Review line (core/rules/sources-and-homes.md § One home per fact)
    - Report the link and the check that confirmed it
 
 ## Limits

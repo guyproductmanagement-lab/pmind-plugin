@@ -29,7 +29,7 @@ Input: the PRD that passed `stress`, at `knowledge/product/specs/<slug>.md` ([`_
    - A step the customer already does with what ships today needs no issue
    - How lines and Open questions never become issues; how to build is the team's call
    - Each issue fills [`core/templates/issue.md`](../../core/templates/issue.md); acceptance criteria come from Success criteria and the What line
-   - Milestones: the kickoff's Milestones line, one group per milestone, each issue in the milestone its What line belongs to. No kickoff or no line: one group. The PRD is dateless and holds none
+   - Milestones: the kickoff's Milestones line, one group per milestone, each issue in the milestone its What line belongs to. No kickoff or no line: one group. The PRD is dateless and holds none; each milestone keeps its kickoff target date, the only date a draft list carries
    - Nothing the PRD does not say: no new scope, no dates, no owners
 5. **Map to the tool** in COMPANY.md § Work tools; connector prefix from config `ticketTool.connectorPrefix`
    - Jira: an epic for the project, or one per milestone, in the project the `Jira project key:` line names; issues under it of the type the `Issue type:` line names. Either line unset: stop at step 6 and name the line to fill in COMPANY.md § Ticket defaults; never guess a key or a type

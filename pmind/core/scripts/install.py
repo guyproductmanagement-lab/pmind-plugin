@@ -5,7 +5,7 @@ pmind plugin's /pmind:deploy (docs/install.md), not from this script.
 
   Optional, only to use the brain's commands and skills from other folders (in the brain folder they
   already work: .claude/commands/ and the .claude/skills/ stubs ship in the repo):
-  python3 core/scripts/install.py --claude-home         from a brain: copy /load, /save, /deslop and /gates into
+  python3 core/scripts/install.py --claude-home         from a brain: copy /load, /save, /catchup, /deslop and /gates into
                                                    ~/.claude, write a short ~/.claude/skills/<name>/SKILL.md
                                                    stub per brain skill (name, description, one line that
                                                    points at <brain>/core/skills/<name>/SKILL.md, lessons in
@@ -68,7 +68,7 @@ HOME_RECORD = "pm-brain-installs.json"
 ROOT_POINTER = "pm-brain-root"
 CONFIG_POINTER = "pm-brain.json"
 BACKUPS = "pm-brain-backups"
-COMMANDS = ["load", "save", "deslop", "gates"]
+COMMANDS = ["load", "save", "catchup", "deslop", "gates"]
 CONSENT_FILE = "claude-home-consent"
 NEEDS_CONSENT = 3  # exit code: --claude-home has no yes on record and wrote nothing
 

@@ -127,6 +127,18 @@ class Kinds(unittest.TestCase):
         self.assertTrue(out["receipt"])
         self.assertTrue(any(f["mod"] == "ship" and f["check"] == "joined-bullet" for f in self.b.fires()))
 
+    def test_before_takes_the_deslop_pass_named_drops(self):
+        """--before runs the fact check; a fact the deslop pass cut on purpose passes with the same --allow-drop."""
+        d = self.b.brain / "drafts" / "2026-11-29-views"
+        before, after = d / "before.md", d / "after.md"
+        before.write_text("As asked by Omar Haddad, group by launches Sunday the 21st for all tenants, and it is very good.\n",
+                          encoding="utf-8")
+        after.write_text("Group by launches Sunday the 21st for all tenants.\n", encoding="utf-8")
+        code, out = self.b.shipj(after, "--kind", "post", "--check", "--before", before)
+        self.assertIn("floor", ids(out))
+        code, out = self.b.shipj(after, "--kind", "post", "--check", "--before", before, "--allow-drop", "Omar Haddad")
+        self.assertNotIn("floor", ids(out), out["report"])
+
     def test_product_terms_file_named_in_the_report(self):
         f = self.b.draft("post.md")
         _, out = self.b.shipj(f)

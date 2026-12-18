@@ -16,7 +16,7 @@ Read the scope from COMPANY.md § Channels, the `Changelog scope:` line. No line
 
 | Preset | Sections, in order | Leaves out |
 | --- | --- | --- |
-| features-and-integrations (default) | New features, Integration improvements | fixes, other improvements |
+| features-and-integrations (default) | New features, Improvements, Integration improvements | fixes |
 | features | New features, Improvements | fixes, integrations as their own section |
 | all-customer-visible | New features, Improvements, Integration improvements, Fixes | backend and internal changes |
 | custom | the sections the line lists, in its order, with an In and Out rule for each | what the line leaves out |
@@ -169,7 +169,7 @@ All three go in `knowledge/product/release-notes/`.
 
 1. Every item has a post link and a live date in the review file; missing either moves it to the review list. Compare every item with the last sent post: an item already sent stays out.
 2. Meta scan: [`../../rules/published-artifact-gate.md`](../../rules/published-artifact-gate.md) on the changelog. Grep each customer name from the review file.
-3. Run `/deslop` on the changelog when PERSONAL.md § Writing taste sets De-slop to always (the default); on ask: only when the owner asks. It is feature copy, so a pass that runs is the full one ([`AGENTS.md`](../../../AGENTS.md) § De-slop)
+3. Run `/deslop` on the changelog when PERSONAL.md § Writing taste sets De-slop to always (the default); on ask: only when the owner asks. It is feature copy, so a pass that runs is the full one ([`core/rules/writing.md`](../../rules/writing.md) § De-slop, the banlist)
 4. Run the `stress` skill, type changelog, on the post
 5. Save the three files and the watch file. Test runs write to `drafts/` only and are not committed.
 6. Open a launch watch for every item in the changelog: § Launch watch, step W1. List each watch opened, and each item with no watch and why, at the end of the review list.
@@ -206,4 +206,4 @@ One file per launch in `knowledge/product/launches/` (format: its `_SCHEMA.md`):
 
 ## Learn and improve
 
-Lessons: the lessons file in this skill's Skill rules row, else `lessons.md` next to this file. Loop: [`../_learn.md`](../_learn.md). Also log run problems: a source that failed, a step that took too long.
+Lessons: the lessons file in this skill's Skill rules row, else `lessons.md` next to this file. Loop: [`../_learn.md`](../_learn.md). A run problem (a source that failed, a step that took too long) goes in the reply, and is a lesson only with a cause from [`../_learn.md`](../_learn.md) § After each run.

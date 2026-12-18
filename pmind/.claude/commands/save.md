@@ -15,6 +15,7 @@ Brain root: see [`load.md`](./load.md). Optional input: what to save and where (
    - A meeting's decisions go to `decisions/` plus an INDEX line
    - A record, and any copy the save writes (a `source/` copy and its header, an INDEX line), carries the source's date and the people the source names, nothing else: no save date such as "copied <today>" on a source that has its own date, no attendee line the source lacks (the owner included), no reliability or other claim the source does not make. The item's date (a decision's When, an INDEX row, a call's date) is the date the source gives, as written: "March 4" with no year stays "March 4", never today's date. A file-name stamp is the save date and is never written into the record as the item's date. Add no person, owner name or role the source does not hold
    - No clear home: [`core/rules/unclear-items.md`](../../core/rules/unclear-items.md); its gate questions go in the step 9 report
+   - **Handoff note**, every save: add one note at the top of `knowledge/org/handoff.md`, under its title, so the next session (after `/clear`, a new tab, tomorrow) picks up the thread; startup prints the newest 3. Make the file with the title `# Session handoff` when it is missing. The note is a `## <date and time from date '+%Y-%m-%d %H:%M'> <thread, a few words>` heading and 3 to 5 lines: `- Done:`, `- Open:`, `- Next:`, plus the owner's own pick or words from this session when no file holds them yet. Link each file; repeat no fact its canonical file holds. Keep the newest 10 notes; git keeps the rest
 2. **Done-log.** The mode is PERSONAL.md § Cadence settings, the done-log row. A plan or a note to self is never Done, in either mode.
    - Built by a script: add no rows here. `/load full` builds the log weekly from commits and tickets
    - By hand (the default, and when the row is missing): every finished piece of the owner's work gets one row in `knowledge/org/done-log.md` the same turn: `| <date> | <outcome first> | <type> | Done | <evidence link or sha> |`. Evidence is the owner's words, a commit, or a decision record
@@ -64,7 +65,7 @@ The owner asks for a save point: park now.
 1. Park every open item in its canonical file as it stands; no new drafts, checks or questions first
 2. A running agent finishes, then parks
 3. A pending yes parks as one line to pick up later
-4. Update INDEX lines, then steps 5 to 8
+4. Update INDEX lines and the handoff note (step 1), then steps 5 to 8
 5. Reply in three lines or fewer: count them before sending; no headings, tables or file lists
 
 ## Limits
@@ -72,6 +73,7 @@ The owner asks for a save point: park now.
 - Commit without asking; saving every step is the default. Nothing changed: say so, no empty commit.
 - Keep binaries and copyrighted material out of commits
 - Never stash, checkout, restore, reset or clean
+- A blocked write is fixed in the record, never in the check: a save never edits `.claude/hooks/`, `core/scripts/checks/`, a test or the self-test ([`AGENTS.md`](../../AGENTS.md) § Verification before done). A block the true record cannot pass (a source date with no year where a decision's When needs YYYY-MM-DD) stays in the file as written and goes in the step 9 report as an owner call
 
 ## Learn and improve
 

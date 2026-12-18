@@ -29,11 +29,12 @@ Never test whether the work is worth building or whether customers want it.
 4. **Two agents, one message, both background.** Paste the checks into each.
    - Reader agent (`audit`): the artifact text only. Brief below.
    - Fact agent (`research`): the artifact plus every source it cites. Brief below.
+   - Quotes: when the artifact quotes a customer or participant, run `py -3 core/scripts/quote_check.py <artifact file> [--source <transcript>]` (`python3` on Mac and Linux; live text to a scratch file first) and give the fact agent its table. Every NOT FOUND, and every PARAPHRASE not marked "paraphrase" on its line, is a fact hole
 5. **Filter.** Re-read every quoted line against the live text; drop holes whose quote does not match. Drop every hole on a line in an Open questions section (any heading named Open questions, any case): that section holds open questions by design. Drop every hole on a line that matches a line of a cited source or a source the run was given word for word (case and punctuation aside): the line says what the source says, so a reader or fact agent's wish for more detail there is not a hole. Get both lists with `py -3 core/scripts/stress_exempt.py <artifact file> <each source file>` (`python3` on Mac and Linux; save live text to a scratch file first) and drop every hole whose quoted line it prints. List both kinds of drop in the report's dropped list. Drop holes that break a ruling in the checks file. Drop holes the owner already ruled on for this artifact: `grep -n "<artifact id>" <run log>`. For a prd, drop holes about how the team builds something; that is the team's call. For a deck, drop every hole in a section owned by others (deck.md § Owned by others, the rows whose Kinds cell is `all`, the default, or names this deck's kind).
 6. **Report the gaps first**, one line each in plain words (bullets per PERSONAL.md § Writing taste, Bare lines), ranked by how long each would block the reader. Check numbers and the dropped list come after, short. Two artifacts in one run are two threads: report and ask each on its own, never hold one behind the other.
-7. **Fix**, once the owner says fix, or at once for the brain's own lines when PERSONAL.md § Autonomy setting is act and tell
+7. **Fix**, once the owner says fix, or at once for the brain's own lines when PERSONAL.md § Autonomy setting is act and tell; the reply then names that row and its value
    - Sort every hole: the owner's to decide, or fixable from a source
-   - Every fix answers a hole by its check number or id; a new format is not a fix
+   - Every fix answers a hole by its check number or id; a new format is not a fix. Under act and tell too: a problem seen while fixing goes in the report as a new hole, not an edit
    - A hole that conflicts with a done ticket gets "match what is built" as an option, marked as needing no code change
    - Rate every proposed change: does it make the artifact clearer for the reader, yes or no, and why. Drop the no's before asking or applying
    - Lines the brain wrote: fix from a source. A fix that needs a fact nobody has is a cut, never a guess.
@@ -41,7 +42,7 @@ Never test whether the work is worth building or whether customers want it.
    - A fix never makes an item longer, unless the reader cannot act without the added words
    - A too-wide claim is narrowed to the true scope its source holds ("two-way sync with Google Calendar; Outlook sync is one-way"), never fixed by cutting the item that makes it untrue. A fix never removes a true fact to make a line pass
    - Before proposing a replaced line, read the lines around it, so two sentences in a row do not open the same way
-   - Do all work that needs no answer first. Ask the decisions as owner calls in the timing and form PERSONAL.md § Replies sets (default all together at the end; AGENTS.md § Output style), each option shown as the exact line it puts in the artifact.
+   - Do all work that needs no answer first. Ask the decisions as owner calls in the timing and form PERSONAL.md § Replies sets (default all together at the end; core/rules/writing.md § Output style), each option shown as the exact line it puts in the artifact.
    - Compare the fixed text line by line with the live text; put back any fact, reason or example the rewrite lost
    - Claims check: a fresh `audit` agent that did not write the text traces every kept claim to a source, carried lines as well as new ones. Unbacked lines go to a "cut, confirm?" list; unbacked lines the owner wrote are flagged, never cut.
    - Run `/deslop` on the fixed text when PERSONAL.md § Writing taste sets De-slop to always (the default); on ask: only when the owner asks. It never undoes a fix made for the reader (a restated line, an added setup step): when a cut and the reader's understanding clash, the reader wins.
@@ -56,7 +57,7 @@ Never test whether the work is worth building or whether customers want it.
    - A check the owner names, or a miss the owner caught: add it under `## Reader checks` or `## Fact checks` (prd: `## Template checks (T)` for a template rule) with their words and date as its source
    - A ruling the owner states about this kind of artifact: add it to `## Owner's rulings` so the agents stop flagging it
    - Checks from a retro or other new source wait under `## Proposed` until the owner keeps them
-   - A check dropped in 3 runs in a row, or that found nothing in 5, read from the `checks` fields of the run log or from `knowledge/org/scores.md`: ask the owner once whether to keep it
+   - A check dropped in 3 runs in a row, or that found nothing in 5, read from the `checks` fields of the run log or from `knowledge/org/scores.md` as it stands (never rerun `core/scripts/scores.py` for it): ask the owner once whether to keep it
    - How-the-skill-runs lessons go to the lessons file, per [`../_learn.md`](../_learn.md)
 10. **Commit the brain.**
 

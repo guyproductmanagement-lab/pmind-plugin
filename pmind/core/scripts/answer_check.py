@@ -3,7 +3,7 @@
 
   py -3 core/scripts/answer_check.py <answer.md> [--brain <root>] [--write]   (python3 on Mac and Linux)
 
-For a lookup answer (AGENTS.md § Lookup asks). Each bullet, and each sentence of a plain
+For a lookup answer (core/rules/sources-and-homes.md § Lookup asks). Each bullet, and each sentence of a plain
 paragraph, is kept only when it cites at least one source that holds up:
   - a relative markdown link to a file that exists (resolved from the answer file, then the brain root)
   - a backticked brain path with a folder and an extension that exists, optionally with "§ Section"

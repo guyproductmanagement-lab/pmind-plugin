@@ -26,12 +26,12 @@ Runs three ways:
 4. **Read the brain's own due items.** Every date absolute per [`core/rules/dates-and-ids.md`](../../core/rules/dates-and-ids.md).
    - Promises due and launch checks due, as [`whats-open`](../../core/skills/whats-open/SKILL.md) § Promises and launch checks due defines them. Skip under no company
    - [`knowledge/org/waiting-on-owner.md`](../../knowledge/org/waiting-on-owner.md) § Open: items added since the window start, then the 3 oldest
-   - `notes/` for today and yesterday: lines the owner marked as a to-do for today
+   - `notes/` for today and yesterday: lines the owner marked as a to-do for today (`TODO`, `to-do`); other note lines are not listed
 5. **1:1s tomorrow.** A 1:1 is a calendar event tomorrow with the owner and one other person, or a title with `1:1`, `1on1` or `one on one`. With no calendar connected, there are none to list.
    - Each one gets a line under § Due today: "1:1 with <name> tomorrow <time>", with the event link
    - PERSONAL.md § Cadence settings says `1:1 prep: day before`: run [`/prep`](./prep.md) `1:1 <name>` for each, in its draft mode, and link its draft on that line. Prep already drafted for that meeting: link it, do not redo it
    - `1:1 prep: off`, or no such row: list them only
-6. **Draft** `drafts/YYYY-MM-DD-brief.md`, dated today, in this shape. One line per item, each ending with its link (the event, message, ticket, transcript or brain file). At most 7 lines per section, then `+N more in <where>`. An empty section says `Nothing.`
+6. **Draft** `drafts/YYYY-MM-DD-brief.md`, dated today, in this shape. One line per item, each ending with its link (the event, message, ticket, transcript or brain file); a waiting-list item links its own Source, not the waiting list, in the draft and in the chat. At most 7 lines per section, then `+N more in <where>`. An empty section says `Nothing.`
 
    ```markdown
    # Brief, YYYY-MM-DD

@@ -565,10 +565,35 @@ def open_lines(docs, files=OPEN_FILES):
     return out
 
 
+def tool_cell(docs, key):
+    """The Tool cell of the COMPANY.md § Work tools row named key, or "" when there is none."""
+    doc = docs.get("company/COMPANY.md")
+    rng = doc.section("Work tools") if doc is not None and doc.exists else None
+    tab = doc.table(*rng) if rng else None
+    if tab is None:
+        return ""
+    _, cols, body = tab
+    col = cols.index("Tool") if "Tool" in cols else 1
+    for j in body:
+        cells = split_row(doc.lines[j]) + [""] * len(cols)
+        if cells[0].lower() == key.lower():
+            return cells[col].strip()
+    return ""
+
+
+def no_chat(docs, files):
+    """No team chat: no company, or the Team chat tool answered none. The chat handle is then needed by nothing."""
+    if "company/COMPANY.md" not in files:
+        return True
+    return bool(re.match(r"none\b", tool_cell(docs, "Team chat"), re.I))
+
+
 def needed_open(docs, files=OPEN_FILES):
     """[(file, where, who needs it, line indexes)] for each NEEDED field still open."""
     out = []
     for rel, sec, kind, key, who in NEEDED:
+        if key == "Chat handle" and no_chat(docs, files):
+            continue
         doc = docs.get(rel)
         if rel not in files or doc is None or not doc.exists:
             continue

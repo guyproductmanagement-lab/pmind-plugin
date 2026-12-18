@@ -10,7 +10,7 @@ Turns one question into a saved request (SQL, or an analytics query), raw output
 
 Worked example: [`examples.md`](./examples.md).
 
-Config: [`company/data.md`](../../../company/data.md). Schema notes: [`knowledge/data/schema-notes.md`](../../../knowledge/data/schema-notes.md). Number rules: [`core/rules/data.md`](../../rules/data.md) § Before a number is quoted. SQL runs through the `prod-pull` agent ([`.claude/agents/prod-pull.md`](../../../.claude/agents/prod-pull.md)); an analytics pull follows § Analytics-tool route.
+Config: [`company/data.md`](../../../company/data.md). Schema notes: [`knowledge/data/schema-notes.md`](../../../knowledge/data/schema-notes.md). Number rules: [`core/rules/data.md`](../../rules/data.md) § Before a number is quoted. SQL runs through the `prod-pull` agent ([`.claude/agents/prod-pull.md`](../../../.claude/agents/prod-pull.md)); an analytics pull follows [`reference.md`](./reference.md) § Analytics-tool route.
 
 ## Hard limits
 
@@ -28,8 +28,8 @@ Config: [`company/data.md`](../../../company/data.md). Schema notes: [`knowledge
 
 1. **Load.** Read this skill's rules folder and lessons file, from its Skill rules row ([`../_learn.md`](../_learn.md) § Where a skill's files live; no row: `lessons.md` next to this file), then `company/data.md` and `knowledge/data/schema-notes.md`. Then pick the route:
    - SQL: `company/data.md` § Connection names a database. Stop when any field in § Connection or § Read-only role still holds a `<...>` placeholder: name each field and say what to fill. Never connect on a guess.
-   - Analytics tool: the question is about events, sessions or funnels, or § Connection says none, and COMPANY.md § Work tools row "Product analytics" (or `company/data.md` § Other data sources) names a tool. Follow § Analytics-tool route. That row still a `<...>` placeholder: name it and stop.
-   - Warehouse or BI tool: COMPANY.md § Work tools row "Data warehouse and BI" names a connected tool and the question is about the company's own numbers. Same steps as § Analytics-tool route, against that tool.
+   - Analytics tool: the question is about events, sessions or funnels, or § Connection says none, and COMPANY.md § Work tools row "Product analytics" (or `company/data.md` § Other data sources) names a tool. Follow [`reference.md`](./reference.md) § Analytics-tool route. That row still a `<...>` placeholder: name it and stop.
+   - Warehouse or BI tool: COMPANY.md § Work tools row "Data warehouse and BI" names a connected tool and the question is about the company's own numbers. Same steps as [`reference.md`](./reference.md) § Analytics-tool route, against that tool.
    - Neither: stop. Say no source is configured, and that `/connect` sets up the analytics tool and `company/data.md` § Connection the database.
    If company/COMPANY.md § Company says Name: none, stop: no company set ([`core/rules/no-company.md`](../../rules/no-company.md)).
 2. **Check first.** `ls knowledge/data/` and grep for the question's metric, then `decisions/` and past session transcripts the agent can read. A numbers question is answered from the brain first, before any query runs. A pull of the same definition newer than company/data.md row "Reuse a pull up to" (default 7 days) answers it: quote that, with its date. Older, a changed definition, or a test-account list changed since the pull: pull again; never quote the old value.
@@ -41,7 +41,7 @@ Config: [`company/data.md`](../../../company/data.md). Schema notes: [`knowledge
    - Answer shape: the rows and columns the question asks for, no more. Rows as `<N> rows` when the question fixes the count (`3 rows` for a top 3, `1 row` for one number or "which X had the most") or `one row per <thing>` (per plan, per arm); then the columns: the key of each row and each number asked for. A row that is an account, user or other record carries its id (`account_id`) as well as its name: names repeat, ids do not.
    - Falsifier: the result that would prove the expected answer wrong
 4. **Make the folder.** `knowledge/data/<YYYY-MM-DD>-<slug>/` with:
-   - `README.md` from the template below; its `- Answer query:` line names the one query file whose output answers the question
+   - `README.md` from [`reference.md`](./reference.md) § README template; its `- Answer query:` line names the one query file whose output answers the question
    - one `NN-<name>.sql` per query, numbered in run order; on the analytics route one `NN-<name>.request.md` per request instead. Check queries (row counts before and after a filter, duplicates, nulls, a sanity count) are numbered files too, in the same run order.
    - one `NN-<name>.tsv` (or `.csv`, or `.json` as the tool returned it) per query, the raw output, header row included
    - nothing else but `answer.md` (step 8) and the reviewer's `NN-<name>.rerun.<ext>` files (step 6): no subfolders, no unnumbered files. The README's Files it uses table names every query file.
@@ -70,74 +70,14 @@ Config: [`company/data.md`](../../../company/data.md). Schema notes: [`knowledge
 9. **Update the schema notes.** A new table, join or trap you found goes into `knowledge/data/schema-notes.md` with the pull folder as its source.
 10. **Learn,** per [`../_learn.md`](../_learn.md). Commit the brain: the pull folder, schema notes and lessons only.
 
-## Experiment and feature-flag readout
+## Read when it applies
 
-Same steps, with these on top.
+In [`reference.md`](./reference.md), read only the section the pull needs:
 
-- Step 3 also pins: the flag or experiment name, the exposure rule (who counts as in each arm), start date, the primary metric, and the guardrail metrics. Write them before looking at results.
-- One query counts exposure per arm. Arms that fail the sample-ratio check in company/data.md (default: more than 10% off the planned split): say so first; the readout may be broken.
-- A chi-square threshold there: work out the test from that output (chi-square goodness of fit against the planned split) and put the counts, expected counts and p-value on its source line.
-- Compare arms on the same window and the same population. A before and after on one group is correlation, never cause; label it.
-- Report per metric: arm A, arm B, difference, N per arm. Small N or a short window is a watch item, not a result.
-- Name what else changed in the window (releases, pricing, an outage, a big account joining).
-- End with one line: keep, roll back, extend, or not enough data. That line is a recommendation; the owner decides.
-- Flag state comes from the flag tool's live state, not from a ticket that says it shipped. A flag shown as on may be on for the company's own account only: name the accounts it is on for.
-
-## Analytics-tool route
-
-Same steps, folder, review and footer as a SQL pull; these replace step 5.
-
-- **Tool.** The connector `/connect` set up for COMPANY.md § Work tools row "Product analytics" (Amplitude, Mixpanel, PostHog, Google Analytics or another in `connectors/catalog.json`). No connector, or the call fails: ask the owner to export the chart or report and paste it, once, plus a second export of the same saved chart as `NN-<name>.rerun.<ext>`; with no second export the answer says "not re-run: pasted export" and goes out as a lead, not a checked number.
-- **Request file.** `NN-<name>.request.md` before the call: tool and project, report or chart type, event and property names, filters, window and time zone, the exact call with its arguments (or, for a paste, the chart name and where the owner exported it from, with the date).
-- **Raw output.** `NN-<name>.json` or `.csv`, as the tool returned it or as pasted, unedited. An empty result is a failure, never a zero.
-- **Counts** come from the tool's query or metric API, never from its AI summary or a chart's caption
-- **Test accounts.** Exclude them with the tool's own filter (an existing cohort only, or a property on the account id) and name it in the README. The tool cannot filter them: say so under Known errors and label every number with it.
-- **Definitions.** An event-based count follows the metric definition the same way SQL does; a tool's built-in metric with another definition is named as such, never quoted as the KPI.
-- Footer: `41 conflict copies made (01-conflict-copies.request.md, Amplitude, data to 2026-11-24, test accounts out by cohort, checked by audit agent, pulled 2026-11-25)`
-
-## Data handoff
-
-When pulls go to someone else (a new owner, an analyst, a team taking over a metric).
-
-- Send only what a fresh query cannot give: past values the source no longer holds, traps that make a new query wrong, and why numbers moved
-- One history CSV per measure, one row per pull date, same definition only; a changed definition starts a new series
-- Readying the data means listing its errors under Known errors in each README, not pulling again or chasing causes
-
-## README template
-
-```markdown
-# <Question in the owner's words>
-
-- Date pulled: <YYYY-MM-DD>
-- Asked by: <owner or teammate role>
-- Definition: <numerator / denominator, or link to the metric definition>
-- Window: <start> to <end>; newest date in the data: <date>
-- Filters: test accounts out (<filter used>); <other filters>
-- Answer shape: <N rows, or one row per thing>: <the columns asked for>
-- Answer query: <NN-name.sql, the one query whose output answers the question>
-- Checked by: <reviewer agent or person>, <date>, <pass or fail>: <why, one line>
-
-  > <the reviewer's verdict, word for word>
-
-## What we learn
-
-- <learning> (<number>, <file>)
-
-## Known errors
-
-- <what is wrong, which file, how to correct for it>
-
-## Files it uses
-
-| File | What it holds |
-| --- | --- |
-| 01-<name>.sql | <query> (analytics route: 01-<name>.request.md) |
-| 01-<name>.tsv | <raw output> (analytics route: .json or .csv as returned) |
-
-## Queries
-
-<each query in a sql block, same text as the .sql file>
-```
+- An experiment or a feature flag rollout: § Experiment and feature-flag readout, same steps with those on top
+- The analytics tool, or a warehouse or BI tool: § Analytics-tool route, which replaces step 5
+- Pulls going to someone else (a new owner, an analyst, a team taking over a metric): § Data handoff
+- Step 4's folder README: § README template
 
 ## What went wrong before, and the fix
 
@@ -150,7 +90,7 @@ When pulls go to someone else (a new owner, an analyst, a team taking over a met
 | The writer checked its own SQL and missed a join that doubled rows | Step 6: a separate reviewer signs off |
 | A big query was given a timeout and silently skipped | Step 5: split it, never skip it |
 | A pull went ahead with the read-only role still a `<...>` placeholder | Step 1: any placeholder in § Connection or § Read-only role stops the pull and names the field |
-| The analytics tool was the only source, and the skill stopped at "database not configured" | Step 1 route pick; § Analytics-tool route |
+| The analytics tool was the only source, and the skill stopped at "database not configured" | Step 1 route pick; `reference.md` § Analytics-tool route |
 | The review brief told the `audit` agent to write into the README, and that agent changes nothing | Step 6: the agent returns its verdict; the main session writes Checked by |
 | An answer quoted numbers from a check query whose output went to `nul` and was never saved | Hard limit and step 4: every query, checks included, is a numbered file with its output; step 8's `pull_check.py` notes a number no saved output holds |
 | Numbers came from check queries in a `scratch/` subfolder outside the numbered list | Step 4: no subfolders, checks are numbered files; `pull_check.py` fails a subfolder |

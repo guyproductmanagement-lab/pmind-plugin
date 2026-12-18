@@ -319,7 +319,7 @@
       },
       "match": "pattern",
       "patterns": [
-        "[A-Za-z0-9)\"'][!](?=[ \t\"')]|$)"
+        "[A-Za-z0-9)\"'][!](?=[ \\t\"')*_]|$)"
       ],
       "scope": "plain",
       "whenConfig": {

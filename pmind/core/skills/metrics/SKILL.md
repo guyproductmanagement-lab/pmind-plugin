@@ -46,7 +46,7 @@ Rules this skill follows: [`../../rules/metric-definition-lock.md`](../../rules/
 
 12. **Before start.** Copy the experiment template. Fill and freeze the top half: hypothesis, risk tested, success metric (a locked KPI or a one-off metric defined the same way), guardrails, population, comparison, length, stop rule, both decisions.
 13. **No success metric, no start.** Tell the owner what is missing.
-14. **Readout.** At the end date, `data-pull` § Experiment and feature-flag readout runs the numbers, with the frozen top half as its pinned question. Fill the readout from its output. Verdict is against the metric as frozen. Name what else changed in the window.
+14. **Readout.** At the end date, `data-pull` ([`reference.md`](../data-pull/reference.md) § Experiment and feature-flag readout) runs the numbers, with the frozen top half as its pinned question. Fill the readout from its output. Verdict is against the metric as frozen. Name what else changed in the window, found as data-pull's readout says: by the window's dates across the brain, not by the experiment's topic.
 15. **Close.** Update the hypothesis file (`discovery` § E). A win that ships gets a launch watch (`release-notes` § Launch watch, W1), whose check date sets the post-launch review ([`../../templates/post-launch-review.md`](../../templates/post-launch-review.md)); its first two answers copied from the readout.
 
 ### D. Review KPIs
@@ -73,6 +73,7 @@ Rules this skill follows: [`../../rules/metric-definition-lock.md`](../../rules/
 | Readings in different files disagreed | One file per KPI; others link |
 | Renumbered KPI lists confused every old reference | Names only, never numbers |
 | A test moved its threshold after the data came in | Step 12: the top half is frozen at start |
+| A readout said nothing else changed: it searched only the experiment's topic and missed a launch dated in the window | Step 14 and data-pull readout: search the brain by the window's dates |
 
 ## Sources
 

@@ -30,6 +30,7 @@ Skip `self/` and anything PERSONAL.md marks private. A brain with a big folder o
 
 1. **Load.** Read this skill's rules folder and lessons file, from its Skill rules row ([`../_learn.md`](../_learn.md) § Where a skill's files live; no row: `lessons.md` next to this file). Read the last audit's `README.md` in `archive/brain-audits/` or `drafts/`, if one exists.
 2. **Snapshot.** Record `git rev-parse --short HEAD` and the date. Every slice reads that commit.
+   - Script output is read as it stands (knowledge/org/scores.md, the latest drafts/*-prune.md). The audit never runs a script that rewrites brain files (`scores.py score` or `prune`, a generator) unless a fix row names it; a stale output is a finding
 3. **Fan out.** Send every slice in one message, all background, with the slice brief below.
    - Each brief carries the last audit's lines for that slice, to report what moved
 4. **Check the returns.** For each slice file:
@@ -38,8 +39,8 @@ Skip `self/` and anything PERSONAL.md marks private. A brain with a big folder o
    - Drop findings that break an owner ruling already logged in the last audit
 5. **Write the roll-up** `drafts/<date>-brain-audit/README.md` (shape below). Counts per slice, then the ranked lists
 6. **One batch of calls.** First settle, unasked, everything the owner's words or a canonical file settle.
-   - PERSONAL.md § Autonomy setting, the `Audit fixes:` row. `wait for my answers` (default, or no row): this step and step 7 as written. `fix as found`: fix every defect (broken, stale, duplicate) in this run with step 7's fix agents, list what changed, and ask only the calls AGENTS.md § Ask vs act keeps for the owner
-   - Then send every open call together, each as an owner call in the form PERSONAL.md § Replies sets (AGENTS.md § Output style):
+   - PERSONAL.md § Autonomy setting, the `Audit fixes:` row. `wait for my answers` (default, or no row): this step and step 7 as written. `fix as found`: apply, in this run with step 7's fix agents, only the `fix` rows of the slice tables (broken, stale, duplicate), each edit traceable to one row; archive, merge and promote rows stay calls, and anything no row holds (a problem seen while fixing, a new file, a rerun, an edit to another file) goes in the table as a finding, not an edit. Name that row and its value in the reply ("Audit fixes: fix as found"), list what changed, and ask every other row as a call
+   - Then send every open call together, each as an owner call in the form PERSONAL.md § Replies sets (core/rules/writing.md § Output style):
      - Archive lists by size, one call per group, not per file
      - Contradictions with no later owner word: which side wins
      - Anything touching `knowledge/strategy.md`, `team.md`, deletions or archiving a feature (AGENTS.md § Ask vs act)
@@ -75,7 +76,7 @@ You are a subagent. Do not load the brain AGENTS.md or INDEX.md. Em dashes per P
 Audit slice <letter> <name> of the brain at <path>, commit <sha>. Files: <folders from the table>.
 Owner rulings to respect: <paste from the last audit's Owner's calls>.
 Last audit's findings for this slice: <paste>. Mark each fixed, not moved or reversed, with the commit.
-Evidence besides the files: knowledge/org/scores.md and the latest drafts/*-prune.md (core/scripts/scores.py); their rows for your files count as evidence.
+Evidence besides the files: knowledge/org/scores.md and the latest drafts/*-prune.md, read as they stand; never run core/scripts/scores.py or any script that rewrites brain files. Their rows for your files count as evidence.
 
 Find, quoting file and line for each:
 a. Contradictions: two files, or two lines, that cannot both be true. Say which has the later dated source.
@@ -85,6 +86,7 @@ d. Done or unused: files with no inbound link and no commit in 60 days, closed t
    Dormant: a rule about a project, metric or pipeline the owner no longer works on, even with no line saying it ended; it archives next to the work it serves
 e. Duplicates: the same rule or fact in two places, worded differently
 f. Only-home facts: a number, date or owner quote that lives only in a draft or a file you would archive
+g. Slice C only: quotes not in their source. Run `py -3 core/scripts/quote_check.py knowledge/users --fails` (`python3` on Mac and Linux) and list every NOT FOUND and unmarked PARAPHRASE row as a fix, with its closest span
 
 Output, to <work folder>/<letter>-<name>.md:
 - One line of counts: archive / fix / contradictions / promote
@@ -133,7 +135,10 @@ Counts (archive / fix / contradictions / promote): A ... · B ... · C ... · D 
 | An archive list ruled "keep" got archived later under an unrelated commit | Check the last audit's keeps with `git log --diff-filter=R` |
 | An archive list stayed "not moved" across audits | Ask the owner once whether to drop it |
 | An archive move broke inbound links | The fix brief repoints them; step 8 greps for the old path |
+| Fixes made under `Audit fixes: fix as found` read as unasked, since the reply never named the row | Step 6: name the row and its value when acting on it |
+| Under `fix as found`, the run archived drafts, promoted facts, made a new file and edited drafts no row named | Step 6: `fix as found` covers only the table's `fix` rows, one row per edit; the rest goes in the table as a finding |
+| An audit reran `scores.py prune`, rewriting knowledge/org/scores.md and scores-history.md | Step 2 and the slice brief: read script output as it stands; run no writer script unless a fix row names it |
 
 ## Learn and improve
 
-Lessons: the lessons file in this skill's Skill rules row, else `lessons.md` next to this file. Loop: [`../_learn.md`](../_learn.md).
+Lessons: the lessons file in this skill's Skill rules row, else `lessons.md` next to this file. Loop: [`../_learn.md`](../_learn.md). An audit finding is a table row, never a lesson: a lesson needs a cause from [`../_learn.md`](../_learn.md) § After each run, and a clean run creates no lessons file.

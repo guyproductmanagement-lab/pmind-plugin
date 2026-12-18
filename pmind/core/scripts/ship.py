@@ -753,6 +753,7 @@ def run(a) -> int:
               file=sys.stderr)
         return 1
     off = set(kind_cfg["checks_off"])
+    rows = [r for r in rows if not r.get("kinds") or kind in r["kinds"]]  # a row's `kinds` limits it to those kinds
     dest = str(kind_cfg.get("dest") or "internal")
     try:
         file_key = draft.relative_to(brain).as_posix() if brain else draft.as_posix()
@@ -870,7 +871,8 @@ def run(a) -> int:
         bp = pathlib.Path(a.before).expanduser()
         if not bp.is_file():
             raise Usage(f"--before {a.before}: not found")
-        ok, _rc, vlines = F.verify(bp.read_text(encoding="utf-8-sig"), text, float(kind_cfg["floor"]))
+        ok, _rc, vlines = F.verify(bp.read_text(encoding="utf-8-sig"), text, float(kind_cfg["floor"]),
+                                   tuple(getattr(a, "allow_drop", None) or ()))
         report.append(f"floor {kind_cfg['floor']}%: " + (vlines[-1] if vlines else ""))
         if not ok:
             hits.append(hit("checks", "floor", "block", 0, "", vlines[-1] if vlines else "verify failed",
@@ -963,6 +965,9 @@ def main(argv=None) -> int:
     ap.add_argument("--check", action="store_true", help="report only: no fixes written, no receipt")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--before", help="the text before this pass: deslop_facts.py verify at the kind's floor")
+    ap.add_argument("--allow-drop", action="append", default=[], metavar="TEXT",
+                    help="with --before: a fact the deslop pass cut on purpose (the same --allow-drop it passed "
+                         "deslop_facts.py verify); repeatable")
     ap.add_argument("--edit-of", dest="edit_of")
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--part")

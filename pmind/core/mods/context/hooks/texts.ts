@@ -18,6 +18,7 @@ export const CHECK = {
   gatePicker: 'gate-picker',
   openUnasked: 'open-unasked',
   replyLength: 'reply-length',
+  contextFill: 'context-fill',
 } as const
 
 const ruleTail = (rule: string | undefined) => (rule ? ` Rules: ${rule}.` : '')
@@ -84,11 +85,26 @@ export const gatePicker = (id: string, question: string, cmd: string): string =>
   'If their message already answers this question, save it and go on to the next gate. Never ask more than one gate in one message, and never pick for them.'
 
 /** On mode of open-unasked, after the call: an open the owner did not ask for, or one in the wmux pane. */
-export const openNote = (what: string, fault: 'unasked' | 'wmux pane', rule: string | undefined): string =>
+export const openNote = (what: string, fault: 'unasked' | 'wmux pane' | 'default viewer', rule: string | undefined): string =>
   (fault === 'unasked'
     ? `OPEN CHECK: this opened a page (${what}) though the owner's latest message asks to open, show or view nothing. Open nothing until asked: give the path or URL, or say "refresh".`
-    : `OPEN CHECK: this opened a page in the wmux pane (${what}); pages the owner asks to see open in Chrome.`) + ruleTail(rule)
+    : fault === 'wmux pane'
+      ? `OPEN CHECK: this opened a page in the wmux pane (${what}); pages the owner asks to see open in Chrome.`
+      : `OPEN CHECK: this opened a file in the default viewer (${what}); pages the owner asks to see open in Chrome.`) + ruleTail(rule)
 
 /** On mode of reply-length, on the owner's next prompt: the last reply ran past the word cut. */
 export const lengthNote = (words: number, limit: number, rule: string | undefined): string =>
   `LENGTH CHECK: the last reply ran ${words} words, past ${limit}. Tighten the next one: the result first, one sentence a bullet, no route or filler.${ruleTail(rule)}`
+
+/** context-fill, once per level per session: the main thread's context is past checks.context-fill.warn
+ *  (level 1) or .critical (2). `catchup` says the brain has /catchup; without it, /save then /clear. */
+export const fillNote = (level: 1 | 2, percent: number, tokens: number, window: number, catchup: boolean, rule: string | undefined): string => {
+  const steps = catchup ? '/save (it writes the handoff note), /clear, then /catchup' : '/save, then /clear'
+  const k = (n: number) => `${Math.round(n / 1000)}k`
+  return (level === 2
+    ? `CONTEXT CRITICAL: ${percent}% full (${k(tokens)} of ${k(window)} tokens). Tell the owner now in one line: finish this step, then ${steps}. Not /compact.`
+    : `CONTEXT: ${percent}% full (${k(tokens)} of ${k(window)} tokens). Tell the owner in one line; at the next stopping point suggest ${steps}, not /compact.`) + ruleTail(rule)
+}
+
+export const fillToast = (level: 1 | 2, percent: number, catchup: boolean) =>
+  `context ${percent}% full${level === 2 ? ' (critical)' : ''}: ${catchup ? '/save, /clear, /catchup' : '/save, then /clear'}`

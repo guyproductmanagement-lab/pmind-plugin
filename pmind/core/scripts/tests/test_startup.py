@@ -152,10 +152,21 @@ class StartupTest(unittest.TestCase):
         self.assertIn("company/COMPANY.md, personal/PERSONAL.md and INDEX.md", out)
         self.assertIn("give the orientation", out)
         self.assertIn("PERSONAL.md § Autonomy setting", out)
+        self.assertIn("its reply carries none of these notes", out)  # a skill's reply carries no start-up notes
         self.assertNotIn("\nFAILED:", out)
         self.assertNotIn("Machine sync", out)  # no sync repo named: never mentioned
         self.assertNotIn("origin", out)        # no origin: the pull says nothing
         self.assertLess(len(out), 10000)       # under the hook's inline context limit
+
+    @unittest.skipUnless(HAS_GIT, "needs git")
+    def test_a_brain_not_set_up_offers_start(self):
+        b = self.brain()
+        self.assertNotIn("Not set up yet", b.run()[1])
+        f = b.root / "personal" / "PERSONAL.md"
+        f.write_text(f.read_text("utf-8").replace("- Name: Pat", "- Name: <first name>"), "utf-8")
+        out = b.run()[1]
+        self.assertIn("Not set up yet", out)
+        self.assertIn("/start", out)
 
     def test_no_company_reads_personal_only(self):
         b = self.brain(name="none", git=HAS_GIT)
@@ -200,6 +211,13 @@ class StartupTest(unittest.TestCase):
         self.assertNotIn("Brain prune", agents)
         self.assertIn("Recurring read due today: Brain prune (last run 2027-01-02): runs in the session, not as an "
                       "agent: py -3 core/scripts/scores.py prune", out)
+        # The orientation stays short: the prune gets one line there, its list waits for the owner's ask.
+        self.assertIn("one line: how many candidates and the drafts/ file", out)
+        self.assertIn("show the list only when the owner asks", out)
+        self.assertIn("short (10 lines or fewer)", out)
+        # The skip for a task or skill comes before the orientation steps, and names the Autonomy line.
+        self.assertLess(out.index("First message a task"), out.index("give the orientation"))
+        self.assertIn("no orientation and no Autonomy line", out)
         self.assertNotIn("Brain prune", self.brain(git=HAS_GIT).run()[1])  # not turned on
 
     def test_correction_fires_since_the_last_corrections_draft_print_one_line_at_10(self):
@@ -220,7 +238,7 @@ class StartupTest(unittest.TestCase):
         out = b.run()[1]
         lines = [l for l in out.split("\n") if "corrections logged" in l]
         self.assertEqual(lines, ["10 corrections logged since 2027-01-20; the monthly corrections pass will read them"])
-        self.assertLess(out.index("corrections logged"), out.index("Then give the orientation"))
+        self.assertLess(out.index("corrections logged"), out.index("First message a task"))
         self.assertNotIn("corrections logged", b.run(stdin=json.dumps({"source": "clear"}))[1])
 
     def test_no_reads_turned_on_lists_none(self):
@@ -247,8 +265,15 @@ class StartupTest(unittest.TestCase):
         out = b.run(stdin='{"source": "clear"}')[1]
         self.assertIn("session clear", out)
         self.assertIn("personal/PERSONAL.md", out)
-        self.assertNotIn("orientation", out)
+        self.assertNotIn("First message a task", out)
         self.assertNotIn("Recurring reads", out)
+        # Asked where things stand after /clear: short, live-checked, and no draft passed off as the cleared talk.
+        self.assertIn("Context was cleared: no orientation now", out)
+        self.assertIn("where were we", out)
+        self.assertIn("source live", out)
+        self.assertIn("never present a draft as what was said", out)
+        if os.name == "nt":
+            self.assertIn("Python on this machine: py -3", out)
 
     @unittest.skipUnless(HAS_GIT, "git not on PATH")
     def test_upstream_ahead_prints_one_new_version_line(self):
@@ -585,12 +610,12 @@ class StartListsTest(unittest.TestCase):
         self.assertEqual([r["count"] for r in top], [3, 3, 2, 2, 1])
         self.assertEqual([r["path"] for r in top[:2]], ["r/f5.md", "r/f2.md"])
 
-    def test_commits_cap_at_40_lines(self):
+    def test_commits_cap_at_15_lines(self):
         many = "\n".join(f"c{i} commit {i}" for i in range(45))
         t = self.m.commits_block(self.brain, {}, many)
-        self.assertIn("c39 commit 39", t)
-        self.assertNotIn("c40 commit", t)
-        self.assertIn("...and 5 more", t)
+        self.assertIn("c14 commit 14", t)
+        self.assertNotIn("c15 commit", t)
+        self.assertIn("...and 30 more", t)
         self.assertIsNone(self.m.commits_block(self.brain, {}, "\n"))
 
     def test_commits_skip_and_rule_same_text_as_the_mod(self):
@@ -638,12 +663,70 @@ class StartListsTest(unittest.TestCase):
             self.assertIn("Rules with Recurred lines", out)
             self.assertLess(out.index("RECURRING CORRECTIONS"), out.index("BRAIN COMMITS"))
         full = b.run()[1]
-        self.assertLess(full.index("BRAIN COMMITS"), full.index("Then give the orientation"))
+        self.assertLess(full.index("BRAIN COMMITS"), full.index("First message a task"))
 
     def test_not_a_git_repo_prints_no_commits(self):
         b = Brain(git=False)
         self.addCleanup(b.cleanup)
         self.assertNotIn("BRAIN COMMITS", b.run()[1])
+
+
+HANDOFF = """# Session handoff
+
+What each saved session left for the next one; /save adds a note.
+
+## 2027-02-08 17:05 Pricing FAQ
+- Done: sections 1 to 3
+- Next: section 4
+## 2027-02-09 9:30 Onboarding email
+- Next: write option B
+## 2027-02-10 08:15 Churn table
+- Done: the table
+- Open: one
+- Open: two
+- Open: three
+- Open: four
+- Open: six, past the cap
+## 2027-02-01 10:00 Oldest note
+- Next: nothing
+## Not a note
+- stray line
+"""
+
+
+class HandoffTest(unittest.TestCase):
+    def test_newest_three_newest_first_capped_on_startup_and_clear(self):
+        b = Brain()
+        self.addCleanup(b.cleanup)
+        (b.root / "knowledge" / "org" / "handoff.md").write_text(HANDOFF, encoding="utf-8")
+        b.commit("Handoff")
+        for source in ("startup", "clear", "compact"):
+            out = b.run(stdin=json.dumps({"source": source}))[1]
+            self.assertIn("LAST SESSION HANDOFFS (knowledge/org/handoff.md, the 3 newest", out)
+            heads = [l for l in out.split("\n") if l.startswith("## ")]
+            self.assertEqual(heads, ["## 2027-02-10 08:15 Churn table", "## 2027-02-09 9:30 Onboarding email",
+                                     "## 2027-02-08 17:05 Pricing FAQ"])
+            self.assertIn("- Open: four", out)
+            self.assertNotIn("past the cap", out)
+            self.assertNotIn("Oldest note", out)
+            self.assertNotIn("stray line", out)
+            self.assertLess(out.index("BRAIN COMMITS"), out.index("LAST SESSION HANDOFFS"))
+        full = b.run()[1]
+        self.assertLess(full.index("LAST SESSION HANDOFFS"), full.index("First message a task"))
+        self.assertIn("the newest handoff note's next step in one line", full)
+
+    def test_no_file_or_no_note_prints_no_block(self):
+        b = Brain()
+        self.addCleanup(b.cleanup)
+        self.assertNotIn("LAST SESSION HANDOFFS", b.run()[1])
+        (b.root / "knowledge" / "org" / "handoff.md").write_text("# Session handoff\n\nNone yet.\n", encoding="utf-8")
+        self.assertNotIn("LAST SESSION HANDOFFS", b.run()[1])
+
+    def test_works_outside_git(self):
+        b = Brain(git=False)
+        self.addCleanup(b.cleanup)
+        (b.root / "knowledge" / "org" / "handoff.md").write_text(HANDOFF, encoding="utf-8")
+        self.assertIn("## 2027-02-10 08:15 Churn table", b.run()[1])
 
 
 if __name__ == "__main__":

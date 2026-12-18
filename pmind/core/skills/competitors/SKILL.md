@@ -52,7 +52,7 @@ Before step 1 of any section, read this skill's rules folder and lessons file, f
 ## B. Refresh
 
 1. **Coverage list first.** Every competitor the last gaps file covered (newest file by the gaps name in COMPANY.md § Paths, read its `## Coverage`), plus every Tier 1 and Tier 2 file, plus every competitor with a local copy (A.2a). Write the list at the top of the new file under `## Coverage`, one status per name: new evidence (link), nothing new after <date> (newest page checked), or could not check (why). "Not re-checked" is never a status.
-2. **Fan out.** One background `research` agent per competitor, all in one message (AGENTS.md § Fan out); leftovers go to the first agent free:
+2. **Fan out.** One background `research` agent per competitor, all in one message (core/rules/how-to-work.md § Fan out); leftovers go to the first agent free:
 
    ```text
    You are a subagent. Do not load the brain AGENTS.md or INDEX.md. Em dashes per PERSONAL.md § Writing taste. Read only; write nothing.

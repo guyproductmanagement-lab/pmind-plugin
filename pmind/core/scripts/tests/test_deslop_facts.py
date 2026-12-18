@@ -154,6 +154,74 @@ class Cli(Tmp):
         r = self.run_script("deslop_facts.py", "verify", before, after, "--quiet")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
 
+    def test_title_case_title_is_not_a_name(self):
+        """A hype title's Title Case words are not names; a heading's are, and a run used in the body is."""
+        self.assertEqual(F.name_set("Exciting News: Group By Is Here!\n\nIt was built by Dana Levi.\n"), {"Dana Levi"})
+        self.assertIn("Acme Corp", F.name_set("## Plan for Acme Corp\n\nWe ship Friday.\n"))
+        self.assertIn("Acme Corp", F.name_set("**We Ship To Acme Corp Today**\n\nThen Acme Corp signs.\n"))
+
+    def test_budget_and_draft_floor(self):
+        """budget prints the most a rewrite of a draft may hold; verify --draft fails a cut under 100 minus it."""
+        before = self.dir / "draft.md"
+        before.write_text(" ".join(["word"] * 50) + " Northwind needs 1,200 seats.\n", encoding="utf-8")
+        r = self.run_script("deslop_facts.py", "budget", before, "--target", "40")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("Input: 54 words. Write at most 21 words", r.stdout)
+        r = self.run_script("deslop_facts.py", "budget", before, "--target", "40", "--cap", "15")
+        self.assertIn("Write at most 15 words (the cap for this kind", r.stdout)
+        r = self.run_script("deslop_facts.py", "budget", before, "--target", "40", "--cap", "55")
+        self.assertIn("Write at most 21 words", r.stdout)
+        after = self.dir / "after.md"
+        after.write_text(" ".join(["word"] * 20) + " Northwind needs 1,200 seats.\n", encoding="utf-8")
+        r = self.run_script("deslop_facts.py", "verify", before, after, "--floor", "0", "--cap", "20")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("the cap is 20", r.stdout)
+        r = self.run_script("deslop_facts.py", "verify", before, after, "--floor", "0", "--cap", "22")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(F.budget("one two three four five six seven eight nine ten", 40), (10, 4))
+        after = self.dir / "cut.md"
+        after.write_text(" ".join(["word"] * 30) + " Northwind needs 1,200 seats.\n", encoding="utf-8")
+        r = self.run_script("deslop_facts.py", "verify", before, after, "--draft", "--quiet")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        after.write_text("Northwind needs 1,200 seats.\n", encoding="utf-8")
+        r = self.run_script("deslop_facts.py", "verify", before, after, "--draft", "--quiet")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+
+class Weekdays(unittest.TestCase):
+    """A weekday named with a date must be that date's weekday (plain Opus caught a wrong one, deslop did not)."""
+    TODAY = __import__("datetime").date(2026, 12, 18)
+
+    def probs(self, text):
+        return [(p[1], p[2], p[3]) for p in F.weekday_problems(text, self.TODAY)]
+
+    def test_wrong_weekday_flagged(self):
+        self.assertEqual(self.probs("- Launches Tuesday the 6th (January)"),
+                         [("Tuesday the 6th", "Tuesday", "Wednesday")])
+        self.assertEqual(self.probs("Dev starts Monday the 29th"), [("Monday the 29th", "Monday", "Tuesday")])
+        self.assertEqual(len(self.probs("Tuesday, January 6, 2027 and Tue 2027-01-06")), 2)
+
+    def test_right_weekday_and_no_date_pass(self):
+        for ok in ("Launches Wednesday the 6th", "Monday, December 21, 2026", "Sunday the 20th",
+                   "handed over in Tuesday's review", "Friday 9:30 standup",
+                   "Launches Wednesday the 6th. Vela, muted since March, unmuted."):
+            self.assertEqual(self.probs(ok), [], ok)
+
+    def test_name_in_a_cut_hype_title_still_counts(self):
+        before = "Welcome Maren Holt Today!\n\nShe joins the team on the platform today and will be working with us here."
+        after = "She joins the platform team today."
+        ok, rc, lines = F.verify(before, after, 10)
+        self.assertEqual(rc, 1)
+        self.assertTrue(any("Maren Holt" in ln for ln in lines))
+
+    def test_verify_notes_it_without_failing(self):
+        before = "Alert digest launches Tuesday the 6th (January) for every tenant we have today, all of them."
+        after = "Alert digest launches Tuesday the 6th (January)."
+        ok, rc, lines = F.verify(before, after, 10, today=self.TODAY)
+        self.assertTrue(ok)
+        self.assertTrue(any("is a Wednesday, not a Tuesday" in ln for ln in lines))
+        self.assertTrue(lines[-1].startswith("PASSED"))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

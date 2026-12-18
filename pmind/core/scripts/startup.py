@@ -24,9 +24,14 @@ again on demand. Its stdout becomes Claude's context at the start of the session
 - one line when the context mod logged CORRECTIONS_DUE or more `correction` fire lines since the newest
   drafts/*-corrections*.md (none: the last 30 days), so the owner knows the monthly corrections pass has input
 - the top 5 rules by their `Recurred:` dates (config rulesRoots), and the brain's commits since
-  yesterday (git log --since=yesterday --oneline, 40 lines, config commits.skip left out); these two
+  yesterday (git log --since=yesterday --oneline, 15 lines, config commits.skip left out); these two
   also print after /clear and a compaction
-- the ask to give the orientation
+- the newest HANDOFF_NOTES session handoff notes from knowledge/org/handoff.md (/save writes one per save),
+  newest first, HANDOFF_LINES lines each; also after /clear and a compaction. They are context for a
+  "carry on" ask; with no task the orientation names the newest in one line
+- the ask to give the orientation, skipped when the session opens on a task or a skill: that reply carries none of these notes
+- after /clear and a compaction, instead of the orientation ask: how to answer "where were we" short, from the
+  waiting list and the commits, sources checked live; on Windows, every run names py -3 as the Python
 
 It writes only inside the brain (the fast-forward, .git fetch records and the upstream stamp,
 brain.config.json), never
@@ -199,6 +204,22 @@ def pull_origin(brain, offline, fetches=None):
     return f"origin: pulled {behind} commit{'s' if behind != 1 else ''} from {target}"
 
 
+FRESH = ("Not set up yet: personal/PERSONAL.md § Owner > Name is still open. Unless the session opens on /start, "
+         "start the first reply with one line saying so and offering /start (about 25 short questions, about 4 minutes, "
+         "any can be skipped), then answer the owner's message.")
+
+
+def fresh_line(brain):
+    """FRESH for a deployed brain (its own git root) whose owner name is still a placeholder; else ""."""
+    name = field(section(read(brain / "personal" / "PERSONAL.md"), "Owner"), "Name")
+    if name and not PLACEHOLDER.search(name):
+        return ""
+    code, top, _ = git(brain, "rev-parse", "--show-toplevel")
+    if code != 0 or pathlib.Path(top.strip()).resolve() != brain.resolve():
+        return ""
+    return FRESH
+
+
 UPSTREAM_ADD = "git remote add upstream https://github.com/guyproductmanagement-lab/pmind"
 
 
@@ -312,7 +333,8 @@ def turned_on(brain):
 # Rows that run in the session, not as a background agent: the owner picks from what they print. Each script
 # stamps its own row's Last run (core/scripts/scores.py prune for Brain prune).
 IN_SESSION = {"brain prune": "py -3 core/scripts/scores.py prune (python3 on Mac and Linux); it stamps the row's "
-                             "Last run. Show the owner the top candidates of the drafts/ file it names as one list"}
+                             "Last run. In the orientation it gets one line: how many candidates and the drafts/ file it names; "
+                             "show the list only when the owner asks"}
 
 
 def due_reads(brain, today):
@@ -473,7 +495,7 @@ def outside_copies(brain, home=None):
 # commits.skip left out and checks.commits.rule named.
 
 TOP_RECURRING = 5
-COMMIT_LINES = 40
+COMMIT_LINES = 15  # 2026-12-17 had 136 commits: 40 lines were 6,408 chars (~1.6k tokens) in every start; 15 cut ~830 tokens
 DEFAULT_ROOTS = (".claude/rules",)
 SKIP_DIRS = {"archive", "node_modules", ".git"}
 
@@ -596,13 +618,52 @@ def commits_block(brain, config, log=None):
         *lines[:COMMIT_LINES], *more])
 
 
+HANDOFF = "knowledge/org/handoff.md"
+HANDOFF_NOTES = 3   # notes startup prints
+HANDOFF_LINES = 5   # lines of each note it prints
+HANDOFF_HEAD = re.compile(r"^## (\d{4}-\d{2}-\d{2}(?: \d{1,2}:\d{2})?)\s*(.*)$")
+
+
+def handoff_notes(text):
+    """[(when, heading line, body lines)] for each '## YYYY-MM-DD HH:MM <thread>' note, newest first."""
+    notes = []
+    for line in text.replace("\r\n", "\n").split("\n"):
+        m = HANDOFF_HEAD.match(line)
+        if m:
+            notes.append([m.group(1), line[3:].strip(), []])
+        elif line.startswith("## "):
+            notes.append(None)  # another section: its lines are not a note's
+        elif notes and notes[-1] is not None and line.strip():
+            notes[-1][2].append(line.rstrip())
+    notes = [n for n in notes if n]
+    # A stable sort on the time keeps file order for two notes with one time; HH:MM pads to sort right.
+    key = lambda n: re.sub(r" (\d):", r" 0\1:", n[0])
+    return sorted(notes, key=key, reverse=True)
+
+
+def handoff_block(brain):
+    """The newest handoff notes as one block, or None when the file is missing or holds none."""
+    notes = handoff_notes(read(brain / HANDOFF))[:HANDOFF_NOTES]
+    if not notes:
+        return None
+    out = [f"LAST SESSION HANDOFFS ({HANDOFF}, the {len(notes)} newest, newest first). When the owner asks to "
+           "carry on, resume or pick up earlier work, start from the newest note that fits: check its files and "
+           "the commits made since its time, then do its next step, without asking what a note already says. "
+           "A session that opens on another task leaves them alone:"]
+    for _, head, body in notes:
+        out.append(f"## {head}")
+        out += body[:HANDOFF_LINES]
+    return "\n".join(out)
+
+
 def start_lists(brain, is_repo):
-    """(lines, failed lines): the recurring corrections, then the commits."""
+    """(lines, failed lines): the recurring corrections, the commits, then the handoff notes."""
     config = obj(read_json(brain / "brain.config.json"))
     out, failed = [], []
     steps = [("recurring corrections", lambda: recurring_line(brain, config))]
     if is_repo:
         steps.append(("brain commits", lambda: commits_block(brain, config)))
+    steps.append(("handoff notes", lambda: handoff_block(brain)))
     for name, step in steps:
         try:
             line = step()
@@ -638,6 +699,8 @@ def build(brain, source, offline, today):
                      "AGENTS.md overrides default behavior for the session.")
 
     notes = []
+    if os.name == "nt":
+        notes.append("Python on this machine: py -3 (python and python3 are often missing or a store stub on Windows).")
     code, _, why = git(brain, "rev-parse", "--is-inside-work-tree")
     if code is None:
         notes.append(f"git: {why}; no pull and no version check")
@@ -658,11 +721,22 @@ def build(brain, source, offline, today):
         c = f"FAILED: config check: {e}"
     if c:
         (failed if c.startswith("FAILED") else notes).append(c)
+    try:
+        f = fresh_line(brain)
+    except Exception as e:  # noqa: BLE001
+        f = f"FAILED: setup check: {e}"
+    if f:
+        (failed if f.startswith("FAILED") else notes).append(f)
     # After the pull, so the commit list holds what it brought; on /clear and compaction too.
     lists, bad = start_lists(brain, code == 0)
     failed += bad
     if light:
-        return "\n".join(lines + failed + notes + lists) + "\n"
+        lines += failed + notes + lists
+        lines.append(f"Context was {source}ed: no orientation now; do what the owner asks. Asked where things stand "
+                     "(\"where were we\", \"what's open\"): answer short, 10 lines or fewer, from "
+                     "knowledge/org/waiting-on-owner.md and the commits above, checking each open item's source live "
+                     "first. The earlier conversation is not visible: say so, and never present a draft as what was said.")
+        return "\n".join(lines) + "\n"
 
     ms = machine_sync(brain)
     if ms:
@@ -688,11 +762,15 @@ def build(brain, source, offline, today):
     if c:
         (failed if c.startswith("FAILED") else notes).append(c)
     lines += failed + notes + lists
-    lines.append("Then give the orientation, short: FAILED lines first, then the new-version line if any, then what is "
+    lines.append("First message a task, a question or a slash command (a skill): do only that; its reply carries none of "
+                 "these notes, no orientation and no Autonomy line, except a FAILED line that blocks the task; the notes wait "
+                 "for /load or the owner's ask. Otherwise (a greeting, or no ask): give the orientation, short (10 lines or "
+                 "fewer): FAILED lines first, then the new-version line if any, then what is "
                  "open and due today (INDEX.md threads by urgency, knowledge/org/waiting-on-owner.md, pending decisions "
                  "in decisions/INDEX.md, today's brief in drafts/ when there is one), checking each open item's source "
-                 "live first. Never surface self/. Then the batched gate questions for items parked as unclear "
-                 "(core/rules/unclear-items.md § The gate). End with one line quoting PERSONAL.md § Autonomy setting.")
+                 "live first, then the newest handoff note's next step in one line when there is one. Never surface self/. Then the batched gate questions for items parked as unclear "
+                 "(core/rules/unclear-items.md § The gate). End the orientation with one line quoting PERSONAL.md § "
+                 "Autonomy setting.")
     return "\n".join(lines) + "\n"
 
 

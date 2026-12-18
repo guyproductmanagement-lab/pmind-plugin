@@ -2,7 +2,9 @@
 //   open-unasked  a tool call that opens a page or file for viewing (a browser launch, `start`,
 //                 Start-Process, `wmux browser` on a local page, `wmux markdown`, a browser tool
 //                 navigating to a file:// or localhost URL) when the owner's latest message asks
-//                 for no open, show or view; or any such open in the wmux pane, which is not Chrome
+//                 for no open, show or view; or any such open in the wmux pane, which is not Chrome,
+//                 or in the default viewer (no browser named). A headless browser run that renders
+//                 or screenshots a page shows the owner nothing and is no open
 //   reply-length  a main-thread final reply over checks.reply-length.words words
 // Pure functions here; register.ts runs them and logs the fires.
 
@@ -25,7 +27,12 @@ const OPENERS: readonly RegExp[] = [
 const WMUX = /\bwmux(?:\.exe)?["']?\s+(browser|markdown)\b(.*)$/im
 const LOCAL_URL = /\bfile:\/\/|\b(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d+)?\b|(?:^|[\s"'])(?:[A-Za-z]:)?[\\/][^\s"']+\.(?:html?|pdf|md|markdown|png|jpe?g|svg)\b/i
 
-export type Open = { what: string; wmux: boolean }
+export type Open = { what: string; wmux: boolean; viewer?: boolean }
+
+// A browser run that shows nothing: a render, a screenshot, a print to PDF.
+const HEADLESS = /--headless\b|--screenshot\b|--print-to-pdf\b|--dump-dom\b/i
+// An opener that names a browser; any other opener hands the file to the default viewer.
+const NAMES_BROWSER = /\b(?:chrome|msedge|firefox|brave)(?:\.exe)?\b/i
 
 const cut = (s: string, n = 100): string => {
   const t = s.replace(/\s+/g, ' ').trim()
@@ -61,7 +68,7 @@ export function pageOpen(call: Record<string, unknown>): Open | undefined {
   if (w && (w[1]!.toLowerCase() === 'markdown' || LOCAL_URL.test(w[2] ?? ''))) return { what: cut(w[0]), wmux: true }
   for (const rx of OPENERS) {
     const m = rx.exec(cmd)
-    if (m && VIEW_TARGET.test(m[1] ?? '')) return { what: cut(m[0]), wmux: false }
+    if (m && VIEW_TARGET.test(m[1] ?? '') && !HEADLESS.test(m[0])) return { what: cut(m[0]), wmux: false, viewer: !NAMES_BROWSER.test(m[0]) }
   }
   return undefined
 }
@@ -76,9 +83,9 @@ export function asksOpen(words: string | undefined): boolean {
 }
 
 /** Why an open breaks the rule, or undefined when it does not. */
-export function openFault(o: Open, ownerWords: string | undefined): 'unasked' | 'wmux pane' | undefined {
+export function openFault(o: Open, ownerWords: string | undefined): 'unasked' | 'wmux pane' | 'default viewer' | undefined {
   if (!asksOpen(ownerWords)) return 'unasked'
-  return o.wmux ? 'wmux pane' : undefined
+  return o.wmux ? 'wmux pane' : o.viewer ? 'default viewer' : undefined
 }
 
 /** Whitespace words in a reply, code blocks included: the drafts he called too long sat in them. */

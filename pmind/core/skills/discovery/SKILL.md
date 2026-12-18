@@ -50,6 +50,7 @@ Each theme shows what the accounts behind it are worth, not only how many source
 
 6. **Preserve.** Pull the transcript from the meeting tool in COMPANY.md § Work tools, whichever vendor it names. "The last meeting" on a topic is the one that most recently ended: get the current time, list the most recent meetings in the meeting tool (today first, then earlier days until one matches), then match the topic. Tool is none or not connected: ask the owner to paste the transcript or their notes, once. Copy it verbatim to `source/interviews/`. Tag reliability at the top per `core/rules/discovery.md`.
 7. **Digest.** Write `knowledge/users/voc/calls/YYYY-MM-DD-<account>.md` in the digest shape in the guide template (§ Digest). Quotes verbatim with a timestamp, or paraphrase with the speaker named. Label each line Observation or Interpretation.
+   - Before the write is done, run `py -3 core/scripts/quote_check.py drafts/<digest>.md --source source/interviews/<file>` on the draft (`python3` on Mac and Linux), or on the written digest with no `--source`. Fix every NOT FOUND (copy the exact words or drop the quote marks) and every PARAPHRASE not marked "paraphrase" on its line, then re-run until it exits 0. Keep the thought whole and its hedges; never join parts of the call with "..."
 8. **Index.** Add one row to `knowledge/users/voc/INDEX.md` in the same turn.
 9. **Route.** Each point goes to its canonical file: a feature ask to `knowledge/product/features/<slug>.md`, a competitor mention to `knowledge/market/competitors/<name>.md`, a deal signal to `knowledge/gtm/prospects.md`. A promise to the customer and a point about a feature with an open launch watch route as [`/ingest`](../../../.claude/commands/ingest.md) step 5 says: a row in `knowledge/gtm/promises.md`, an Evidence line in the launch file.
    - Link a customer to a feature ask only when the customer, or the account owner reporting them, clearly asks for that capability; a near need stays in the digest
@@ -59,6 +60,7 @@ Each theme shows what the accounts behind it are worth, not only how many source
 10. **Find patterns.** Read every digest since the last synthesis (`ls knowledge/users/voc/calls/`) and `knowledge/gtm/accounts.md`. When connected, also read the COMPANY.md § Work tools rows Product feedback and roadmap, User research and surveys, and Whiteboards for requests, study results and boards on the same struggle. Group by struggle, not by feature asked for.
     - Which calls count: PERSONAL.md § Cadence settings, the `Calls counted from:` row. `all` (default, or no row): every call. A date: only calls from that day on. Every count names its unit and filter either way
 11. **Promote at the bar.** 2+ independent sources: add or update the theme in `knowledge/users/insights.md` with one Evidence row per source and every dissent under Contradictions. Name the population (users, prospects, a segment). Each Evidence row names its account. Write or refresh the theme's Weight line, dated, per § Account weight; the accounts file wins on any mismatch. One source: leave it in the digest as a watch item.
+    - Before the write is done, run `py -3 core/scripts/quote_check.py knowledge/users/insights.md` and fix as in step 7; a quote it marks NOT FOUND is never promoted
 12. **Update the tree.** In `knowledge/users/opportunities.md`, put each promoted theme under the outcome it moves, as an opportunity (a need, pain or desire, in the user's words). Never put a solution at the opportunity level.
 13. **Compare, then test.** For the opportunity the owner picks, list at least 3 solutions. For the lead one, list its riskiest assumptions and the smallest test for each. A test that needs a metric goes to the `metrics` skill § C (Run an experiment).
 14. **Report.** New themes, changed themes, opportunities with no evidence left. One line each, bullets per PERSONAL.md § Writing taste, Bare lines; worst gap first. Each theme line ends in its Weight; themes sort by known value, then accounts, then sources.
@@ -74,7 +76,7 @@ Use for "hypothesize", "risk scan", "what could kill this", or after a launch wh
 16. **Open or refresh.** Load the feature file, `knowledge/strategy.md` § Non-goals, `knowledge/users/insights.md`, decisions that constrain the feature, and the hypothesis file if one exists. New file: copy [`../../../knowledge/users/hypotheses/_TEMPLATE.md`](../../../knowledge/users/hypotheses/_TEMPLATE.md).
 17. **Pre-ship: all five areas.** Do users want it, can they use it, can we build it, does it pay off, anything else. An area with nothing yet gets a stub with its open question and first test; never leave it silent.
 18. **Post-ship: from the data.** Write the belief that would explain what the numbers or calls show. Came from names that data.
-19. **Tag every row.** Each evidence row ends in one source tag, `decisions/_SCHEMA.md` § Source tags. The owner's own read with no signal: `[src: hunch, <owner>, <date>]`. Run the template's count-the-tags check before saving.
+19. **Tag every row.** Each evidence row ends in one source tag, `decisions/_SCHEMA.md` § Source tags. The owner's own read with no signal ("crews will love this") is a belief to test, never evidence: it is the hypothesis or its Came from, tagged `[src: hunch, <owner>, <date>]`, never a row under Evidence. Run the template's count-the-tags check before saving.
 20. **Start low.** New hypotheses are open, How sure low. Evidence raises confidence only through later digests and tests.
 21. **Index.** Add or update the row in `knowledge/users/hypotheses/INDEX.md` in the same turn.
 22. **Report.** Per area: has hypothesis, stub drafted, confirmed or demoted, plus one line on what is missing. Then the 1 to 3 tests worth most, and any non-goal the feature touches.
@@ -92,6 +94,7 @@ Use for "hypothesize", "risk scan", "what could kill this", or after a launch wh
 | Feature requests filled the tree | Step 12: opportunities are struggles; solutions sit under them |
 | Interviews asked "would you use it" and got polite yeses | Step 4: past events only |
 | Evidence rows had no source and could not be audited | Step 19: count the tags before saving |
+| The owner's "crews will love this" was listed under Evidence for it | Step 19: the owner's hunch is the belief to test, never evidence |
 | Risk areas nobody thought about stayed blank | Step 17: every area gets an entry or a stub |
 
 ## Sources

@@ -46,6 +46,15 @@ cutting; this decides whether the cut was legitimate.
   3. The owner's words (*"italic quotes"*) survive byte for byte.
   --allow-drop TEXT lets one named fact go on purpose (exact text, repeatable, listed in the output).
   --grew "<the owner's ask>" accepts a text that grew on the owner's ask: no floor.
+  --draft: a draft someone else wrote. The floor is 100 minus the draft target (PERSONAL.md § Tightening
+  strength, Draft target; config writing.draftTargetPercent, 40 when unset), so a 60% cut by default.
+
+WEEKDAYS. Both directions flag a weekday named with a date that is not that date's weekday ("Tuesday the
+6th" when the 6th is a Wednesday). A note, not a failure: the run keeps the text and asks the owner which
+is right in one line under the final text. The exit code does not change.
+
+BUDGET. deslop_facts.py budget <file> prints the input's word count and the most the rewrite may hold
+(the draft target). Run it before writing: a model cannot count its own words, so the number comes from here.
   It writes no receipt: ship.py writes the receipt the gate mod reads, and uses prune_receipts().
   Exit 0 passed, 1 a fact was lost or the owner's words changed, 2 it did not shrink enough, 3 usage.
 """
@@ -220,6 +229,94 @@ def date_ok(cands, src_dates) -> bool:
                 continue
             return True
     return False
+
+
+# --- weekdays: a weekday named with a date must be that date's weekday -----------------------
+
+_WD = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
+_WDAY = r"(Mon(?:day)?|Tue(?:s(?:day)?)?|Wed(?:nesday)?|Thu(?:r(?:s(?:day)?)?)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?)\.?"
+# Monday the 29th / Monday 29 Dec / Monday, December 29, 2026 / Monday 2026-12-29
+WD_DAY = re.compile(rf"\b{_WDAY},?[ \t]+(?:the[ \t]+)?(\d{{1,2}}){_ORD}\b(?:(?:[ \t]+of)?[ \t]+({_MON}))?"
+                    rf"(?:,?[ \t]+(\d{{4}}))?(?![\d:/.-]\d)", re.I)
+WD_MON = re.compile(rf"\b{_WDAY},?[ \t]+({_MON})[ \t]+(\d{{1,2}}){_ORD}\b(?:,?[ \t]+(\d{{4}}))?", re.I)
+WD_ISO = re.compile(rf"\b{_WDAY},?[ \t]+(\d{{4}})-(\d{{1,2}})-(\d{{1,2}})\b", re.I)
+MON_WORD = re.compile(rf"\b({_MON})(?![a-z])", re.I)
+_WD_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
+
+def _upcoming(month, day, today, year=None):
+    """The date this month and day means: the given year, else the first one from 14 days ago on."""
+    import datetime as _dt
+    if year:
+        try:
+            return _dt.date(year, month, day)
+        except ValueError:
+            return None
+    for y in (today.year - 1, today.year, today.year + 1, today.year + 2):
+        try:
+            d = _dt.date(y, month, day)
+        except ValueError:
+            continue
+        if d >= today - _dt.timedelta(days=14):
+            return d
+    return None
+
+
+def weekday_problems(text: str, today=None):
+    """[(line_no, raw, said weekday, real weekday, date)] for every weekday named with a date that is not
+    that date's weekday. A month missing from the phrase: every month named on the same line ("Tuesday the
+    6th (January)") and the next two months that have that day are tried, and a flag needs all to miss.
+    The year, when missing, is the first one from 14 days before today on. Copying a wrong weekday from
+    the source is still a flag: the fact check passes it, the reader still gets a wrong date."""
+    import datetime as _dt
+    today = today or _dt.date.today()
+    out = []
+    for no, line in enumerate(text.splitlines(), 1):
+        seen = []
+        hits = []
+        for m in WD_ISO.finditer(line):
+            hits.append((m.start(), m.end(), m.group(0), m.group(1), int(m.group(3)), int(m.group(4)), int(m.group(2))))
+        for m in WD_MON.finditer(line):
+            hits.append((m.start(), m.end(), m.group(0), m.group(1), MONTHS[m.group(2).rstrip(".").lower()],
+                         int(m.group(3)), _year(m.group(4))))
+        for m in WD_DAY.finditer(line):
+            mo = MONTHS[m.group(3).rstrip(".").lower()] if m.group(3) else None
+            hits.append((m.start(), m.end(), m.group(0), m.group(1), mo, int(m.group(2)), _year(m.group(4))))
+        for (a, b, raw, wd, mo, day, year) in sorted(hits, key=lambda h: (h[0], -(h[1] - h[0]))):
+            if any(a < e and b > s for s, e in seen) or not 1 <= day <= 31:
+                continue
+            seen.append((a, b))
+            said = _WD[wd[:3].lower()]
+            if mo:
+                cands = [_upcoming(mo, day, today, year)]
+            else:
+                ms = [MONTHS[x.group(1).rstrip(".").lower()] for x in MON_WORD.finditer(line)
+                      if x.group(1).lower() not in ("may", "mar", "sun", "sat", "wed")]
+                # Any month on the line, or the next two months with that day: a flag needs every one to
+                # miss, so "Wednesday the 6th ... muted since March" is not read as March 6.
+                cands, d = [_upcoming(x, day, today, year) for x in ms], today - _dt.timedelta(days=14)
+                n = 0
+                while n < 2 and d < today + _dt.timedelta(days=400):
+                    if d.day == day:
+                        cands.append(d)
+                        n += 1
+                    d += _dt.timedelta(days=1)
+            cands = [c for c in cands if c]
+            if cands and all(c.weekday() != said for c in cands):
+                c = cands[0]
+                out.append((no, raw.strip(), _WD_NAMES[said], _WD_NAMES[c.weekday()], c))
+    return out
+
+
+def weekday_report(probs):
+    if not probs:
+        return []
+    out = [f"WEEKDAY DOES NOT MATCH THE DATE ({len(probs)}):"]
+    for (no, raw, said, real, d) in probs:
+        out.append(f"  line {no}  \"{raw}\": {d.strftime('%B')} {d.day}, {d.year} is a {real}, not a {said}")
+    out.append("Keep the text as the source has it; do not pick a side. Ask the owner in one line under the "
+               "final text which is right, the weekday or the date.")
+    return out
 
 
 # --- sources --------------------------------------------------------------------------------
@@ -814,6 +911,8 @@ def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else list(argv)
     if argv[:1] == ["verify"]:
         return verify_main(argv[1:])
+    if argv[:1] == ["budget"]:
+        return budget_main(argv[1:])
     ap = argparse.ArgumentParser(description="Flag facts in a rewrite that no source holds, quotes not in "
                                  "the named speaker's turns and counts that do not match their list. "
                                  "`deslop_facts.py verify <before> <after>` checks the other direction.")
@@ -834,7 +933,7 @@ def main(argv=None) -> int:
     # condition or qualifier (deslop_claims.py). No word floor: short text gets it too.
     added = deslop_claims.check(text, texts)
     print("\n".join(report(new, a.rewrite, len(texts)) + claim_report(claims)
-                    + deslop_claims.report(added, a.rewrite)))
+                    + deslop_claims.report(added, a.rewrite) + weekday_report(weekday_problems(text))))
     return 1 if new or added or any(c[1] != "note" for c in claims) else 0
 
 
@@ -914,19 +1013,49 @@ def name_set(text: str, known=None):
     "Platform Teams want..." opening a bullet, or "15 KB Name" after a number, is not a name: the
     first word is capitalised because it starts the sentence, or it is the number's unit. Same
     rule as not_a_name above. A known name (knowledge/org/team.md) at a sentence start still counts.
+
+    A run that sits only in a Title Case title line (a hype title, "Group By Is Here!"; not a heading) is the
+    line's case, not a name, unless the same run also appears outside such lines. Without this, cutting
+    a hype title failed the fact check on "By Is Here" and the run wrote a lesson about it. The run is skipped
+    only when each of its words is an ordinary one (written in lower case elsewhere in the text, or a common
+    title word such as "is", "here", "today"): a real name in a
+    cut title ("Welcome Maren Holt Today!") still counts (the pm-deslop port, E1, 2026-12-18).
     """
     if known is None:
         known = known_names()
     out = set()
+    lines = text.split("\n")
+    body = "\n".join(l for l in lines if not _title_case_line(l))
+    lowers = set(re.findall(r"\b[a-z][a-z'’]*\b", text)) | LEAD | NOT_UNIT | TITLE_WORDS
     for m in NAME_RX.finditer(text):
-        prefix = text[text.rfind("\n", 0, m.start()) + 1:m.start()]
+        start = text.rfind("\n", 0, m.start()) + 1
+        prefix = text[start:m.start()]
+        end = text.find("\n", m.end())
+        line = text[start:end if end >= 0 else len(text)]
         run = m.group(0).strip()
         first = run.split()[0]
         if not_a_name(prefix, prefix, first, known):
             run = re.sub(r"^\S+\s+", "", run, count=1)
         if len(run.split()) >= 2:
+            if _title_case_line(line) and run not in body and all(w.lower() in lowers for w in run.split()):
+                continue
             out.add(run)
     return out
+
+
+# Ordinary words a hype title capitalises ("Group By Is Here!", "Welcome ... Today!"): never a name there.
+TITLE_WORDS = {"is", "are", "here", "now", "new", "live", "today", "big", "news", "welcome", "meet", "say",
+               "hello", "launch", "launches", "launched", "launching", "coming", "soon", "back", "update",
+               "updates", "exciting", "introducing", "announcing", "ready", "available", "finally", "first"}
+
+
+def _title_case_line(line: str) -> bool:
+    """A title line whose every word starts with a capital, 3 words or more. Not a markdown heading: a
+    heading is structure and may carry the only mention of a name, so its runs still count."""
+    if re.match(r"\s*#", line):
+        return False
+    words = re.findall(r"[A-Za-z][A-Za-z'’]*", line)
+    return len(words) >= 3 and all(w[0].isupper() for w in words)
 
 
 # Punctuation the mechanical pass is SUPPOSED to rewrite. Folding it on both sides before
@@ -992,7 +1121,7 @@ def _allowed(value: str, allow):
     return None
 
 
-def verify(before: str, after: str, floor: float = DEFAULT_FLOOR, allow_drop=(), grew: str = ""):
+def verify(before: str, after: str, floor: float = DEFAULT_FLOOR, allow_drop=(), grew: str = "", today=None):
     """(ok, rc, report lines). allow_drop: facts cut on purpose; listed, never silent.
     grew: the owner's ask to add content; the floor does not apply, the facts check does."""
     lines, rc = [], 0
@@ -1047,6 +1176,8 @@ def verify(before: str, after: str, floor: float = DEFAULT_FLOOR, allow_drop=(),
         if tok not in used:
             lines.append(f"note: --allow-drop {tok!r} matched no lost fact, so it did nothing")
 
+    lines.extend(weekday_report(weekday_problems(after, today)))
+
     if lost_total or qlost:
         rc = 1
         lines.append("REJECTED: the cut deleted something it may not delete. Restore it and cut "
@@ -1077,6 +1208,58 @@ def configured_floor(after_path=None, config_arg=None) -> float:
         return DEFAULT_FLOOR
 
 
+DEFAULT_DRAFT_TARGET = 40.0
+
+
+def configured_target(path=None, config_arg=None) -> float:
+    """PERSONAL.md § Tightening strength's draft target, via config writing.draftTargetPercent: the most a
+    draft someone else wrote may keep, as a percent of its words. DEFAULT_DRAFT_TARGET when unset."""
+    import deslop as D
+    w = D.config_writing(D.find_config(path, config_arg))
+    try:
+        v = float(w.get("draftTargetPercent"))
+        return v if 0 < v <= 100 else DEFAULT_DRAFT_TARGET
+    except (TypeError, ValueError):
+        return DEFAULT_DRAFT_TARGET
+
+
+def budget(text: str, target: float):
+    """(input words, the most the rewrite may hold). Counted on prose, as verify measures the cut, so
+    a text that meets the budget passes the draft floor."""
+    n = prose_words(text) or words(text)
+    return n, int(n * target / 100)
+
+
+def budget_main(argv=None):
+    ap = argparse.ArgumentParser(prog="deslop_facts.py budget",
+                                 description="The word budget for a rewrite of a draft: count it before you write. "
+                                             "Models cannot count their own words, so the number comes from here.")
+    ap.add_argument("file")
+    ap.add_argument("--target", type=float, default=None,
+                    help="percent of the input's words the rewrite may keep (default: config "
+                         "writing.draftTargetPercent, else 40)")
+    ap.add_argument("--config")
+    ap.add_argument("--cap", type=int, default=None,
+                    help="the most words this kind of text holds (a message or email: the owner's sent-message length "
+                         "in the voice profile); the budget is the lower of the two")
+    a = ap.parse_args(argv)
+    try:
+        text = pathlib.Path(a.file).read_text("utf-8")
+    except OSError as e:
+        print(f"deslop-budget: {e}", file=sys.stderr)
+        return 3
+    target = configured_target(a.file, a.config) if a.target is None else a.target
+    n, k = budget(text, target)
+    if a.cap and a.cap < k:
+        print(f"Input: {n} words. Write at most {a.cap} words (the cap for this kind; {target:g}% of {n} is {k}); "
+              f"cut at least {n - a.cap}.")
+        print(f"Then: deslop_facts.py verify <before> <after> --draft (fails a cut under {100 - target:g}%).")
+        return 0
+    print(f"Input: {n} words. Write at most {k} words ({target:g}% of {n}); cut at least {n - k}.")
+    print(f"Then: deslop_facts.py verify <before> <after> --draft (fails a cut under {100 - target:g}%).")
+    return 0
+
+
 def verify_main(argv=None):
     ap = argparse.ArgumentParser(prog="deslop_facts.py verify", description="Verify a tightening pass kept every fact.")
     ap.add_argument("before")
@@ -1092,6 +1275,12 @@ def verify_main(argv=None):
     ap.add_argument("--reason", help="why --floor is under the configured floor (clarity over the floor)")
     ap.add_argument("--grew", default="", metavar="ASK",
                     help="the owner asked to add content: the owner's ask, in the owner's words. Skips the floor")
+    ap.add_argument("--cap", type=int, default=None,
+                    help="the budget's K: fails (exit 2) when AFTER holds over K plus 10%% words, whatever the floor, "
+                         "so a 'facts left' floor cannot carry a text far past its length")
+    ap.add_argument("--draft", action="store_true",
+                    help="a draft someone else wrote (an AI draft, a template): the floor is 100 minus the draft "
+                         "target (config writing.draftTargetPercent, else 40), so 60%% by default, chat text too")
     a = ap.parse_args(argv)
     try:
         b = pathlib.Path(a.before).read_text("utf-8")
@@ -1099,9 +1288,13 @@ def verify_main(argv=None):
     except OSError as e:
         print(f"deslop-verify: {e}", file=sys.stderr)
         return 3
-    set_floor = configured_floor(a.after, a.config)
+    set_floor = (100 - configured_target(a.after, a.config)) if a.draft else configured_floor(a.after, a.config)
     floor = set_floor if a.floor is None else a.floor
     ok, rc, lines = verify(b, f, floor, tuple(a.allow_drop), a.grew.strip())
+    if rc == 0 and a.cap and words(f) > a.cap * 1.1:
+        rc = 2
+        lines.append(f"REJECTED: {words(f)} words, the cap is {a.cap} (10% over is the most). Write it again from "
+                     "the fact list, one plain sentence per fact, then cut repeated words.")
     print(lines[-1] if a.quiet else "\n".join(lines))
     if rc != 0:
         return rc

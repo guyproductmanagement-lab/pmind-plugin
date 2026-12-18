@@ -41,7 +41,7 @@ Read COMPANY.md § Work tools, row "Team chat", before step 1. It sets search, f
    - Parallel items a reader compares: bullets
    - Tables: aligned columns inside a code block, numbers right-aligned
 7. **Mechanics check** per `core/rules/chat-posts.md` § Mechanics and PERSONAL.md § Chat posts: named links, the owner's greeting, title, summary line, bold, times, dates and sign-off. Write links and bold in the chat tool's own markup (§ Chat tool).
-8. **De-slop:** save the draft under `drafts/` and run `/deslop` on it when PERSONAL.md § Writing taste sets De-slop to always (the default); on ask: only when the owner asks. A feature post is feature copy: `/deslop` runs whatever the row says ([`AGENTS.md`](../../../AGENTS.md) § De-slop). Show the final only.
+8. **De-slop:** save the draft under `drafts/` and run `/deslop` on it when PERSONAL.md § Writing taste sets De-slop to always (the default); on ask: only when the owner asks. A feature post is feature copy: `/deslop` runs whatever the row says ([`core/rules/writing.md`](../../rules/writing.md) § De-slop, the banlist). Show the final only.
    - Text the owner dictates goes in as they wrote it, with no de-slop pass. An edit to a draft that already passed never restarts the full cycle
 9. **No channel.** Never pick or name a channel unless the owner did. Give the text and the attachment list.
 10. **Hand over** with the template below: post in a fence. Also on the clipboard (`pbcopy` on Mac, `Set-Clipboard` on Windows, `xclip` on Linux) only when PERSONAL.md § Replies says `Paste-ready text also goes to the clipboard: yes`

@@ -161,7 +161,7 @@ Furthermore, the parser was never run against a real payload.
 Moreover, the Globex contract has not arrived.
 
 ;; ---------------------------------------------------------------------------
-;; Banlist words with no safe swap: flagged, never rewritten (AGENTS.md § De-slop, the banlist).
+;; Banlist words with no safe swap: flagged, never rewritten (core/rules/writing.md § De-slop, the banlist).
 ;; The first BAD line holds six banlist words; before this flag it reported one rewrite and passed.
 ;; ---------------------------------------------------------------------------
 
@@ -197,8 +197,56 @@ The edge case cut the sync in two: 4 of 14 runs failed.
 ;; deleted the fact sitting in front of the chatbot sentence.
 ;; ---------------------------------------------------------------------------
 
+;; Semicolons and exclamation marks follow PERSONAL.md § Writing taste (Semicolons, Exclamation marks).
+;; "TL;DR" is a label, never a semicolon.
+[BAD semicolon semicolons=avoid]
+The export runs at 09:00; the sync runs after it.
+
+[GOOD semicolon semicolons=avoid]
+***TL;DR: the export runs at 09:00 &amp; the sync after it.***
+
+[GOOD semicolon]
+The export runs at 09:00; the sync runs after it.
+
+[BAD exclamation exclamation=greetings-and-titles]
+Hey everyone,
+
+Group by launches Sunday the 21st!
+
+[GOOD exclamation exclamation=greetings-and-titles]
+Hey Noa!
+
+**Exports are back!**
+
+Group by launches Sunday the 21st. ![chart](chart.png)
+
+[BAD exclamation exclamation=none]
+Hey Noa!
+
+[GOOD exclamation]
+Group by launches Sunday the 21st!
+
 [BAD chatbot-sentence]
 Coverage is 37 workspaces. I hope this helps, let me know if you need more.
+
+[BAD chatbot-opener]
+Certainly! The export runs at 09:00.
+
+[BAD chatbot-opener]
+Coverage is 37 workspaces. Great question! The rest are paused.
+
+;; "certainly" mid-sentence is an adverb, not an opener.
+[GOOD chatbot-opener]
+The rollout is certainly late, by 4 days.
+
+[BAD banlist-word]
+Here are the three key points:
+
+[BAD banlist-word]
+Here's what changed in the sync.
+
+[GOOD banlist-word]
+The three runs here are slow: 4 of 14 failed.
 
 [GOOD chatbot-sentence]
 The team can ship this before the cycle close.

@@ -20,7 +20,10 @@ import {
   lengthNote,
   openNote,
   replyExamplesContext,
+  fillNote,
+  fillToast,
 } from './texts'
+import { fillOf, fillSettings, levelDue, resetFill, windowOf } from './fill'
 import { excerpt, openFault, pageOpen, replyWords, wordCut } from './watch'
 
 // The context mod: what the model reads, never what it may do. Denies are the gate's.
@@ -28,7 +31,7 @@ import { excerpt, openFault, pageOpen, replyWords, wordCut } from './watch'
 //                        brief names (agents.ts), the changed-under-me note
 //   classic.SubagentStart  agent lines and the named folders
 //   classic.UserPromptSubmit  fan-out gate on a multi-part ask, correction check, mid-task note,
-//                        the gate picker, reply examples
+//                        the gate picker, context fill (fill.ts), reply examples
 //   classic.PreToolUse   the publish check (publish.ts): asks on a first publish or a sharing change
 //   classic.Stop         reply-length (watch.ts): a main-thread reply past the word cut
 //   tool.call also runs open-unasked (watch.ts): a page opened the owner did not ask for
@@ -75,6 +78,34 @@ let lengthOwed: string[] = []
 export function resetWatch(): void {
   ownerLast = undefined
   lengthOwed = []
+  resetFill()
+}
+
+/** context-fill, main thread only: the transcript's newest fill against the window; one note at
+ *  checks.context-fill.warn and one at .critical per session. "log": one allow fire, no note. */
+async function fillCheck($: Any$, l: Loaded, e: any, add: string[]): Promise<void> {
+  if (e?.agent_id !== undefined || typeof e?.transcript_path !== 'string') return
+  const mode = checkMode(cfg(l), CHECK.contextFill)
+  if (mode === 'off') return
+  const s = fillSettings(section(section(cfg(l), 'checks'), CHECK.contextFill))
+  const f = fillOf(String(await $.fs.read(e.transcript_path)))
+  const window = windowOf(s.window, await $.env.get('CLAUDE_CODE_AUTO_COMPACT_WINDOW'), f.model)
+  const percent = Math.floor((f.tokens * 100) / window)
+  const level = levelDue(String(e.session_id ?? e.transcript_path), percent, s)
+  if (level === 0) return
+  const detail = `${percent}% of ${window} tokens${level === 2 ? ', critical' : ''}`
+  if (mode === 'log') {
+    await log($, l, CHECK.contextFill, 'allow', detail)
+    return
+  }
+  const catchup = await $.fs.exists(`${l.brainRoot}/.claude/commands/catchup.md`).catch(() => false)
+  add.push(fillNote(level, percent, f.tokens, window, catchup, checkRule(cfg(l), CHECK.contextFill)))
+  try {
+    $.ui.toast(fillToast(level, percent, catchup))
+  } catch {
+    // a toast that fails changes nothing
+  }
+  await log($, l, CHECK.contextFill, 'warn', detail)
 }
 
 /** open-unasked, after a call that ran: in log mode one allow fire with the call and the owner's
@@ -304,6 +335,7 @@ export async function promptSubmit($: Any$, e: any, next: any) {
   await promptNote($, l, CHECK.correction, () => isCorrection(e.prompt), () => correctionCheck(stringAt(c, 'rulesIndex')), e.prompt, add)
   await promptNote($, l, CHECK.midTask, () => agentsRunning($), () => midTaskAsk(section(c, 'autonomy').newIdea), e.prompt, add)
   await addGate($, l, add)
+  await fillCheck($, l, e, add).catch(() => undefined)
   const examplesPath = stringAt(c, 'replyExamples')
   const examples = await readBrainFile($, l, examplesPath)
   const ex = examples === undefined ? undefined : replyExamplesContext(bodyOf(examples))

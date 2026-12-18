@@ -23,10 +23,10 @@ Input: none, one check (`/review hypotheses`), or a decision in flight (`/review
    9. **Old drafts:** files in `drafts/` (not `README.md`) 14+ days old (`git log -1 --format=%cs -- <file>`) with no inbound link from outside `drafts/` (`grep -rl <file name> --include=*.md . | grep -v '^./drafts/'`). Propose each for archive to `archive/drafts/` per [`.claude/rules/drafts-and-archiving.md`](../rules/drafts-and-archiving.md); promote what a draft alone holds first
    10. **Fix shipped:** `py -3 core/scripts/fix_shipped.py .` (`python3` on Mac and Linux) lists open themes in `knowledge/users/insights.md` that a feature at Stage rolling out, live or measuring links, heard on or before its Updated date. Per item: the theme, the feature, the date. Nothing closes on its own: the owner answers Closed (Status: retired), Still open or Wrong (a `- Checked YYYY-MM-DD:` line under the theme)
 3. **Decision in flight.** When the owner names a decision, check 4 lists only people whose stakeholder file shows a stake in it, each with their `## Last contact` date. Other stale people go in a separate "not blocking this decision" list, or are left out.
-4. **Drift on a promoted hypothesis or a decided decision:** name each contradicting signal, with its date and source link. Say both: the record was right on its evidence then, and the claim no longer matches now. Add an Evidence against row; never change the status or write a new decision this turn.
+4. **Drift on a promoted hypothesis or a decided decision:** name each contradicting signal, with its date and source link. In the reply, one line per signal: "<record> was right on its evidence on <date>; <signal>, <date>, <link> no longer matches it". Add an Evidence against row; never change the status or write a new decision this turn.
 5. **Fix what is safe** per AGENTS.md § Ask vs act: links, last-touched dates, merging duplicate rows. Archiving a feature, deleting history and strategy edits wait for the owner's yes.
 6. **Write the report** to `drafts/YYYY-MM-DD-review.md`: one section per check, counts, the top items, what was fixed, what changed since the last report.
-7. **Report** in the chat: one line per check with its count and top item, then the owner's calls (AGENTS.md § Output style, owner calls).
+7. **Report** in the chat: one line per check with its count and top item, then the report path and any commit in one line, then the owner's calls last (core/rules/writing.md § Output style, owner calls).
 
 ## Limits
 

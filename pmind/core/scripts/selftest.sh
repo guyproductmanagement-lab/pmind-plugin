@@ -168,6 +168,8 @@ if [ -n "$BRAIN" ]; then
   # core/installer/manifest.json makes engine-owned: the owner's own work is the leaks row's to warn on.
   step engleaks "${PY[@]}" core/scripts/selftest_checks.py leaks --engine --engine-owned --terms "$BRAIN/$COMPANY/leak-terms.txt" --terms "$BRAIN/$PERSON/leak-terms.txt"
   step loader  loader_brain
+  # Loaded files past their token budget (core/scripts/README.md § Size budget): a warning, never a failure.
+  step size    "${PY[@]}" core/scripts/size_budget.py --root "$BRAIN" --person "$PERSON" --company "$COMPANY" --warn
   step alwayson "${PY[@]}" core/scripts/selftest_checks.py alwayson --root "$BRAIN" --config "$CONFIG" \
     --person "$PERSON" --company "$COMPANY"
 else
@@ -184,6 +186,8 @@ else
   step loader    loader_step
   step carry     "${PY[@]}" core/scripts/carry_check.py --selftest
   step neardup near_dup_step
+  # Loaded files past their token budget (core/scripts/README.md § Size budget): a warning, never a failure.
+  step size      "${PY[@]}" core/scripts/size_budget.py --root . --warn
   step cites     "${PY[@]}" core/scripts/check_cites.py . --ignore core/scripts/check_cites-ignore.txt
   if [ "$RUN_EVALS" = 1 ]; then
     if command -v claude >/dev/null 2>&1; then

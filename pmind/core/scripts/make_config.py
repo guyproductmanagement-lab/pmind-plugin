@@ -134,14 +134,15 @@ DEFAULT_AGENT_TYPES = ["audit", "fix", "research", "code-read", "prod-pull"]
 DEFAULT_INDEX = {"maxBytes": 15360, "maxLines": 160}
 # PERSONAL.md § Writing taste and § Tightening strength. Neutral defaults: the owner sets their own taste.
 DEFAULT_WRITING = {"emDashes": "allowed", "bareLines": False, "bulletPeriods": "keep", "bulletCeiling": 30,
-                   "floorPercent": 10, "emoji": "none", "exclamation": "allowed", "prdHeaders": "template",
+                   "floorPercent": 10, "draftTargetPercent": 40, "emoji": "none", "exclamation": "allowed", "semicolons": "allowed", "prdHeaders": "template",
                    "neverWords": [], "deslop": "always"}
 WRITING_CHOICES = {
     "emDashes": ("allowed", "avoid", "zero"),
     "deslop": ("always", "on ask"),
     "bulletPeriods": ("keep", "drop"),
     "emoji": ("none", "allowed"),
-    "exclamation": ("allowed", "none"),
+    "exclamation": ("allowed", "none", "greetings and titles"),
+    "semicolons": ("allowed", "avoid"),
     "prdHeaders": ("template", "all caps", "title case"),
 }
 
@@ -1057,8 +1058,10 @@ def generate(brain: Path, warn=lambda msg: None, live_tools: list[str] | None = 
             "bulletPeriods": choice(field(taste, "Bullet periods"), "bulletPeriods"),
             "bulletCeiling": number(field(tight, "Bullet ceiling"), DEFAULT_WRITING["bulletCeiling"]),
             "floorPercent": number(field(tight, "Floor"), DEFAULT_WRITING["floorPercent"]),
+            "draftTargetPercent": number(field(tight, "Draft target"), DEFAULT_WRITING["draftTargetPercent"]),
             "emoji": choice(field(taste, "Emoji"), "emoji"),
             "exclamation": choice(field(taste, "Exclamation marks"), "exclamation"),
+            "semicolons": choice(field(taste, "Semicolons"), "semicolons"),
             "prdHeaders": choice(field(taste, "PRD headers"), "prdHeaders"),
             "neverWords": never_words(field(taste, "Words I never use")),
             "deslop": choice(field(taste, "De-slop"), "deslop"),

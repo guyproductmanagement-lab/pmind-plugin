@@ -19,7 +19,7 @@ Input: a problem, an opportunity from `knowledge/users/opportunities.md`, or a t
 4. **Mark off-strategy directions** as such. If the evidence pushes toward one, name the tension with `knowledge/strategy.md`; never drop it quietly.
 5. **Smallest next move** for the leading two: one question to put to users, one test, or one look at a competitor. For the opportunity tree's compare-and-test step, use `discovery` § C step 13.
 6. **Save the draft** to `drafts/YYYY-MM-DD-ideate-<slug>.md`.
-7. **Report:** the directions as a short table, your pick first with one line why, then the owner's call on what to do next (AGENTS.md § Output style, owner calls).
+7. **Report:** the directions as a short table, your pick first with one line why, then the owner's call on what to do next (core/rules/writing.md § Output style, owner calls).
 
 ## Limits
 

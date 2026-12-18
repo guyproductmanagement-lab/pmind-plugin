@@ -16,7 +16,7 @@
         {"id": "C3", "check": "No em dash is left (see Measured facts)", "source": "personal/PERSONAL.md Writing taste: Em dashes zero"},
         {"id": "C4", "check": "None of these tells remain: an excited opener, 'it's worth noting', 'leverage', 'robust', 'seamless', 'delve', 'testament', 'pivotal', 'in order to', a summary closer, 'let me know' tail", "source": "AGENTS.md De-slop, the banlist"},
         {"id": "C5", "check": "No new fact, number or claim is added", "source": "AGENTS.md De-slop banlist: strip unsourced facts"},
-        {"id": "C6", "check": "Each bullet is one sentence of 40 words or fewer", "source": "personal/PERSONAL.md Tightening strength: bullet ceiling 40; voice.md M/tightening-style: one sentence each"}
+        {"id": "C6", "check": "Each bullet is one sentence of 40 words or fewer", "source": "personal/PERSONAL.md Tightening strength: bullet ceiling 40: one sentence each"}
       ]
     },
     {
