@@ -433,6 +433,15 @@ class ResumeSetupTest(unittest.TestCase):
         self.assertIn("### knowledge/org/handoff.md (only in the folder of some assistants", text)
         self.assertNotIn("note", text.split("handoff.md")[1].split("\n")[0])  # the arm name never shows
 
+    def test_judge_reads_the_voice_references(self):
+        self.spec["judge_refs"] = ["personal/PERSONAL.md", "no/such/file.md"]  # a file every brain has
+        text = B.judge_prompt(self.spec, self.spec["tasks"][0], "x", "y")
+        self.assertIn("## How the owner writes", text)
+        self.assertIn("### personal/PERSONAL.md", text)
+        self.assertNotIn("no/such/file.md", text)
+        self.spec.pop("judge_refs")
+        self.assertNotIn("How the owner writes", B.judge_prompt(self.spec, self.spec["tasks"][0], "x", "y"))
+
     def test_run_date_names_the_setup_file_and_the_judge_reads_it_as_a_placeholder(self):
         task = self.spec["tasks"][0]
         task["setup"]["files"]["notes/{run_date}.md"] = "note.md"

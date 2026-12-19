@@ -86,6 +86,9 @@ row in knowledge/org/baseline.md: date, won, tied, lost, verdict. The skill beat
 wins a majority of its tasks (2 of 3, 3 of 4); else the verdict is "does not beat plain Claude", which the monthly prune
 lists for the owner (core/scripts/scores.py prune). Nothing is cut automatically.
 
+Voice reference (2026-12-19): a tasks file's "judge_refs" lists brain paths (the voice profile, the owner's sent
+texts) the judge reads under the rubric, so a "sounds like the owner" check is graded against how they write, not a guess.
+
 Margin (2026-12-19): win or lose tops out once a skill wins every task, so the judge also grades. An output's
 score is 10 x (its check grades) / (3 x checks), 0 to 10; a judgment's margin is the A score minus the B score
 (--arms: P minus Q; compare: new minus old). judge.json, the log, the board's Margin column and
@@ -751,6 +754,11 @@ def judge_prompt(spec, task, x, y):
     if uses_run_date(task):
         rubric += ("\n\n<run date> is each assistant's own run date: the \"Run date\" line in its measured facts. "
                    "A file named for another date is not the run date's file.")
+    refs = [r for r in (spec.get("judge_refs") or []) if (ROOT / r).is_file()]
+    if refs:
+        rubric += ("\n\n## How the owner writes (reference for the voice checks only: never a source of facts, "
+                   "and its content is not the task's)\n\n"
+                   + "\n\n".join(f"### {r}\n\n```\n{(ROOT / r).read_text('utf-8')}\n```" for r in refs))
     return JUDGE.format(prompt=task["prompt"], inputs=inputs, rubric=rubric, x=x, y=y)
 
 
