@@ -433,7 +433,10 @@ def parse_turns(body: str):
             lab, line = m.group("lab"), m.group("rest")
         m2 = TURN_LABEL.match(line) if lab is None else None
         if m2 and (m2.group("who") or len(m2.group("lab").split()) <= 3):
-            lab, line = (m2.group("who") or m2.group("lab")).strip(), m2.group("text")
+            # "Speaker 1 (Dana Reyes):" names the person in brackets; "Omer (Eng):" names a role there.
+            head = m2.group("lab").strip()
+            channel = head.lower() in AUDIO_LABELS or re.fullmatch(r"speaker [a-z0-9]{1,2}", head.lower())
+            lab, line = ((m2.group("who") if channel and m2.group("who") else head) or head).strip(), m2.group("text")
         if lab is None and turns:
             turns[-1] = (turns[-1][0], turns[-1][1] + " " + line)
         else:
@@ -1224,10 +1227,41 @@ def configured_target(path=None, config_arg=None) -> float:
 
 
 def budget(text: str, target: float):
-    """(input words, the most the rewrite may hold). Counted on prose, as verify measures the cut, so
-    a text that meets the budget passes the draft floor."""
-    n = prose_words(text) or words(text)
+    """(input words, the most the rewrite may hold). Counted on the whole text, quotes and frozen lines
+    included, as a reader or a word counter sees it: frozen text is part of the length the reader gets,
+    so the prose around it has to give the room."""
+    n = words(text)
     return n, int(n * target / 100)
+
+
+WORDS_PER_FACT = 8  # the working brain owner's lines have a median of 11 words, and a line often holds two facts
+
+
+def fact_count(arg):
+    """--facts: a number, or a file with one fact per non-empty line (the stage 0c fact list)."""
+    if arg is None:
+        return None
+    if str(arg).strip().isdigit():
+        return int(arg)
+    try:
+        lines = pathlib.Path(arg).read_text("utf-8").splitlines()
+    except OSError as e:
+        raise SystemExit(f"deslop-budget: --facts {arg}: {e}")
+    return sum(1 for ln in lines if ln.strip() and not ln.lstrip().startswith("#"))
+
+
+def budget_k(n, k, cap=None, facts=None):
+    """The budget K and why. The draft target k and the kind's cap set the length; a fact list sets a
+    floor of WORDS_PER_FACT words a fact, since a cap made for a short message cannot hold a long one's
+    facts (r7: a 55-word cap on a 12-fact email dropped facts in every run). Never above the input."""
+    base, why = k, "the draft target"
+    if cap and cap < k:
+        base, why = cap, "the cap for this kind"
+    if facts:
+        need = min(facts * WORDS_PER_FACT, n)
+        if need > base:
+            return need, f"{facts} facts at {WORDS_PER_FACT} words each; {why} was {base}"
+    return base, why
 
 
 def budget_main(argv=None):
@@ -1242,6 +1276,9 @@ def budget_main(argv=None):
     ap.add_argument("--cap", type=int, default=None,
                     help="the most words this kind of text holds (a message or email: the owner's sent-message length "
                          "in the voice profile); the budget is the lower of the two")
+    ap.add_argument("--facts", default=None, metavar="N|FILE",
+                    help="the fact list (stage 0c), a count or a file with one fact per line: the budget is never "
+                         f"under {WORDS_PER_FACT} words a fact, so a cap cannot force a fact out")
     a = ap.parse_args(argv)
     try:
         text = pathlib.Path(a.file).read_text("utf-8")
@@ -1250,13 +1287,13 @@ def budget_main(argv=None):
         return 3
     target = configured_target(a.file, a.config) if a.target is None else a.target
     n, k = budget(text, target)
-    if a.cap and a.cap < k:
-        print(f"Input: {n} words. Write at most {a.cap} words (the cap for this kind; {target:g}% of {n} is {k}); "
-              f"cut at least {n - a.cap}.")
-        print(f"Then: deslop_facts.py verify <before> <after> --draft (fails a cut under {100 - target:g}%).")
-        return 0
-    print(f"Input: {n} words. Write at most {k} words ({target:g}% of {n}); cut at least {n - k}.")
-    print(f"Then: deslop_facts.py verify <before> <after> --draft (fails a cut under {100 - target:g}%).")
+    kk, why = budget_k(n, k, a.cap, fact_count(a.facts))
+    if kk != k:
+        print(f"Input: {n} words. Write at most {kk} words ({why}; {target:g}% of {n} is {k}); cut at least {n - kk}.")
+    else:
+        print(f"Input: {n} words. Write at most {kk} words ({target:g}% of {n}); cut at least {n - kk}.")
+    print(f"Then: deslop_facts.py verify <before> <after> --draft --cap {kk} (fails over {kk} words, "
+          f"and a cut under {100 - target:g}% of the prose).")
     return 0
 
 
@@ -1276,8 +1313,8 @@ def verify_main(argv=None):
     ap.add_argument("--grew", default="", metavar="ASK",
                     help="the owner asked to add content: the owner's ask, in the owner's words. Skips the floor")
     ap.add_argument("--cap", type=int, default=None,
-                    help="the budget's K: fails (exit 2) when AFTER holds over K plus 10%% words, whatever the floor, "
-                         "so a 'facts left' floor cannot carry a text far past its length")
+                    help="the budget's K: fails (exit 2) when AFTER holds over K words (the whole text), whatever "
+                         "the floor, so a 'facts left' floor cannot carry a text past its length")
     ap.add_argument("--draft", action="store_true",
                     help="a draft someone else wrote (an AI draft, a template): the floor is 100 minus the draft "
                          "target (config writing.draftTargetPercent, else 40), so 60%% by default, chat text too")
@@ -1291,10 +1328,11 @@ def verify_main(argv=None):
     set_floor = (100 - configured_target(a.after, a.config)) if a.draft else configured_floor(a.after, a.config)
     floor = set_floor if a.floor is None else a.floor
     ok, rc, lines = verify(b, f, floor, tuple(a.allow_drop), a.grew.strip())
-    if rc == 0 and a.cap and words(f) > a.cap * 1.1:
+    if rc == 0 and a.cap and words(f) > a.cap:
         rc = 2
-        lines.append(f"REJECTED: {words(f)} words, the cap is {a.cap} (10% over is the most). Write it again from "
-                     "the fact list, one plain sentence per fact, then cut repeated words.")
+        lines.append(f"REJECTED: {words(f)} words, the cap is {a.cap}, counted on the whole text as a reader sees it. "
+                     "Cut a frame or a repeated word, never a fact: write it again from the fact list, one plain "
+                     "sentence per fact.")
     print(lines[-1] if a.quiet else "\n".join(lines))
     if rc != 0:
         return rc

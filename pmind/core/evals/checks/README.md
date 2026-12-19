@@ -20,6 +20,7 @@ The working brain this engine comes from scores its checks on sets built from it
 
 - `score_rows.py --set <jsonl>`: lines from your own assistant text, in the fields above.
 - `node core/evals/checks/score_corrections.mjs --gold <jsonl> [--detector <correction.ts>] [--show train|test]`: your typed messages, one per line with `id`, `text` and `label` (correction, rule or other). Every 3rd line is held out as test; tune on train only.
+- Rules plus model judge: `py -3 core/scripts/correction_judge.py score --gold <jsonl> --out DIR [--part train|test|all]` sends only the messages the rules are unsure of to Opus, 20 per call, and reports precision, recall and F1 of the rules alone and of rules plus judge.
 - `node core/evals/checks/score_opens.mjs --set <jsonl> [--show]`: tool calls that may open a page, with `key`, `tool`, `input`, `prompt` (your latest typed message) and `label` (1 = an open your opening rule forbids).
 
 ## Versions

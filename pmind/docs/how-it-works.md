@@ -113,7 +113,8 @@ Every input is copied word for word into `source/` before anything else, with a 
 | Ticket or project | read from your ticket tool, quoted where used | the feature file it belongs to |
 | Data pull | `knowledge/data/<date>-<slug>/`, query saved with it | `knowledge/metrics/` |
 | Competitor site, docs, screens | `source/competitors/<name>/` | `knowledge/market/competitors/<name>.md` |
-| Your own notes | `notes/YYYY-MM-DD.md`, word for word | wherever you say when you say "build" |
+| Your own notes, taken in the session | `notes/YYYY-MM-DD.md`, word for word | wherever you say when you say "build" |
+| A notes file you wrote elsewhere (teardown, research) | `source/adhoc/`, or `source/interviews/` for a call | the area it is about |
 | Anything with no clear home | `source/adhoc/` | parked, then you get asked once |
 
 ## What it keeps

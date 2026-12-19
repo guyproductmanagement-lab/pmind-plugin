@@ -56,6 +56,14 @@ class Quotes(Tmp):
         self.assertEqual(self.claims('"move the export to Sunday night" (Sam Ortiz)'), [])
         self.assertEqual(self.claims('"move the export to Sunday night" (Dana Reyes)'), [(1, "speaker")])
 
+    def test_role_in_brackets_is_not_the_speaker(self):
+        thread = self.dir / "source" / "thread.md"
+        thread.write_text("**Lior (CS):** Which is it?\n\n**Omer (Eng):** Also: \"30 days stays.\"\n\n"
+                          "Speaker 1 (Dana Reyes): we hate waiting for it\n", encoding="utf-8")
+        self.assertEqual(self.claims('Omer said "30 days stays."', [thread]), [])
+        self.assertEqual(self.claims('Lior said "30 days stays."', [thread]), [(1, "speaker")])
+        self.assertEqual(self.claims('Dana Reyes said "we hate waiting for it"', [thread]), [])
+
     def test_quote_not_in_the_named_transcript(self):
         other = self.dir / "source" / "other.md"
         other.write_text("Lee Park: Something else entirely was said here.\n", encoding="utf-8")
@@ -176,9 +184,21 @@ class Cli(Tmp):
         r = self.run_script("deslop_facts.py", "verify", before, after, "--floor", "0", "--cap", "20")
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
         self.assertIn("the cap is 20", r.stdout)
-        r = self.run_script("deslop_facts.py", "verify", before, after, "--floor", "0", "--cap", "22")
+        r = self.run_script("deslop_facts.py", "verify", before, after, "--floor", "0", "--cap", "23")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        r = self.run_script("deslop_facts.py", "verify", before, after, "--floor", "0", "--cap", "24")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(F.budget("one two three four five six seven eight nine ten", 40), (10, 4))
+        # A quote counts toward the length: the reader reads it.
+        self.assertEqual(F.budget('one two three "four five six seven" eight nine ten', 40), (10, 4))
+        # A fact list lifts a cap that cannot hold its facts, never above the input.
+        self.assertEqual(F.budget_k(359, 143, cap=55, facts=11)[0], 88)
+        self.assertEqual(F.budget_k(359, 143, cap=55, facts=3)[0], 55)
+        self.assertEqual(F.budget_k(30, 12, cap=None, facts=9)[0], 30)
+        facts = self.dir / "facts.txt"
+        facts.write_text("# facts\nNorthwind\n\n1,200 seats\nFriday\n", encoding="utf-8")
+        r = self.run_script("deslop_facts.py", "budget", before, "--target", "40", "--cap", "15", "--facts", facts)
+        self.assertIn("Write at most 24 words (3 facts at 8 words each", r.stdout)
         after = self.dir / "cut.md"
         after.write_text(" ".join(["word"] * 30) + " Northwind needs 1,200 seats.\n", encoding="utf-8")
         r = self.run_script("deslop_facts.py", "verify", before, after, "--draft", "--quiet")

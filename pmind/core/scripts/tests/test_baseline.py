@@ -66,6 +66,29 @@ class TasksTest(unittest.TestCase):
         self.assertTrue(any("1 rubric checks" in o for o in out), out)
         self.assertTrue(any("fixture nope.md missing" in o for o in out), out)
 
+    def test_task_set_in_its_own_folder_keeps_its_folder(self):
+        # a made-up set in its own folder that tests deslop (the working brain's corrections sets stay there)
+        tmp = pathlib.Path(tempfile.mkdtemp())
+        try:
+            (tmp / "deslop-made-up").mkdir()
+            tasks = [{"id": k, "prompt": "p", "rubric": [{"id": f"C{i}"} for i in range(1, 4)]} for k in "abc"]
+            (tmp / "deslop-made-up" / "tasks.json").write_text(json.dumps(
+                {"skill": "deslop", "skill_file": ".claude/commands/deslop.md", "invoke": "/deslop", "tasks": tasks}), "utf-8")
+            with mock.patch.object(B, "TASKS", tmp):
+                spec = B.load_tasks("deslop-made-up")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        self.assertEqual(spec["skill"], "deslop-made-up")
+        # the set names its tested skill by check_skill or, if its skill field names another skill, needs
+        self.assertEqual(spec.get("needs") or spec.get("check_skill"), "deslop")
+
+    def test_validate_checks_per_task_by_version(self):
+        rub = [{"id": f"C{i}"} for i in range(1, 10)]
+        tasks = [{"id": k, "prompt": "p", "rubric": rub} for k in "abc"]
+        v1 = {"skill": "x", "invoke": "/x", "skill_file": "f", "tasks": tasks}
+        self.assertTrue(any("9 rubric checks, want 3 to 6" in o for o in B.validate(v1, pathlib.Path("."))))
+        self.assertEqual(B.validate(dict(v1, version=5), pathlib.Path(".")), [])
+
 
 class CommandTest(unittest.TestCase):
     def test_arm_a_gets_the_invoke_text_and_project_settings(self):
@@ -211,7 +234,7 @@ class EndToEndTest(unittest.TestCase):
         for stdin in calls:
             self.assertNotIn("arm A", stdin.replace("output of arm A", ""))
         board = (self.brain / B.BOARD_REL).read_text("utf-8")
-        self.assertIn("| save | 2026-12-17 | 1 | 1 | 1 | does not beat plain Claude |", board)
+        self.assertIn("| save | 2026-12-17 | 1 | 1 | 1 | - | does not beat plain Claude |", board)
         log = [json.loads(l) for l in (self.brain / B.LOG_REL).read_text("utf-8").splitlines()]
         self.assertEqual([r.get("winner") for r in log[:3]], ["B", "tie", "A"])
         self.assertFalse(log[1]["agree"])
@@ -236,7 +259,7 @@ class EndToEndTest(unittest.TestCase):
         B.upsert_board(self.brain / B.BOARD_REL, "stress", "2026-11-01", 1, 1, 1)
         B.upsert_board(self.brain / B.BOARD_REL, "save", "2026-12-17", 2, 1, 0)
         rows = B.board_rows((self.brain / B.BOARD_REL).read_text("utf-8"))
-        self.assertEqual(rows["save"], ["save", "2026-12-17", "2", "1", "0", B.BEATS])
+        self.assertEqual(rows["save"], ["save", "2026-12-17", "2", "1", "0", "-", B.BEATS])
         self.assertEqual([s[0] for s in B.failing_skills(self.brain)], ["stress"])
 
     def test_judge_skips_a_task_whose_run_failed(self):
@@ -410,6 +433,22 @@ class ResumeSetupTest(unittest.TestCase):
         self.assertIn("### knowledge/org/handoff.md (only in the folder of some assistants", text)
         self.assertNotIn("note", text.split("handoff.md")[1].split("\n")[0])  # the arm name never shows
 
+    def test_run_date_names_the_setup_file_and_the_judge_reads_it_as_a_placeholder(self):
+        task = self.spec["tasks"][0]
+        task["setup"]["files"]["notes/{run_date}.md"] = "note.md"
+        task["rubric"][0]["check"] = "notes/{run_date}.md keeps its line"
+        self.assertTrue(B.uses_run_date(task))
+        self.assertFalse(B.uses_run_date(self.spec["tasks"][1]))
+        work = self.tmp / "dated"
+        B.setup_work(self.spec, task, "B", work, run_date="2031-02-03")
+        self.assertTrue((work / "notes/2031-02-03.md").is_file())
+        self.assertFalse(any("{" in p.name for p in (work / "notes").iterdir()))
+        text = B.judge_prompt(self.spec, task, "x", "y")
+        self.assertIn("### notes/<run date>.md", text)
+        self.assertIn("C0: notes/<run date>.md keeps its line", text)
+        self.assertIn('the "Run date" line in its measured facts', text)
+        self.assertNotIn("{run_date}", text)
+
     def test_brain_check_uses_check_skill(self):
         init = {"skills": [], "slash_commands": ["load"]}
         self.assertEqual(B.brain_check(init, self.spec.get("check_skill")), [])
@@ -507,6 +546,120 @@ class TwoBrainsTest(unittest.TestCase):
         self.assertEqual(B.usage(s), {"tokens_in": 1215, "tokens_out": 37, "first_context": 152})
         self.assertEqual(B.usage(stream(dict(RESULT_OK, usage={"input_tokens": 4, "output_tokens": 2}))),
                          {"tokens_in": 4, "tokens_out": 2, "first_context": 0})
+
+
+def graded(winner, ids, xs, ys):
+    """A judgment with 0 to 3 grades: xs and ys are one grade per check; pass when the grade is 2 or more."""
+    return json.dumps({"result": json.dumps({"checks": [
+        {"id": i, "X": "pass" if gx >= 2 else "fail", "Y": "pass" if gy >= 2 else "fail", "Xs": gx, "Ys": gy, "why": "w"}
+        for i, gx, gy in zip(ids, xs, ys)], "winner": winner, "reason": "r"})})
+
+
+class MarginTest(unittest.TestCase):
+    """The graded margin: grades parsed and kept in line with pass or fail, scores, the board column, --arms, vs-last."""
+    setUp = EndToEndTest.setUp
+    tearDown = EndToEndTest.tearDown
+
+    def test_grades_parse_and_follow_pass_or_fail(self):
+        d = B.parse_judgment(json.dumps({"checks": [{"id": "C1", "X": "pass", "Y": "fail", "Xs": 1, "Ys": "3"}],
+                                         "winner": "X"}), ["C1"])
+        self.assertEqual((d["checks"][0]["Xs"], d["checks"][0]["Ys"]), (2, 1))
+        with self.assertRaises(ValueError):
+            B.parse_judgment(json.dumps({"checks": [{"id": "C1", "X": "pass", "Y": "fail", "Xs": 7, "Ys": 0}],
+                                         "winner": "X"}), ["C1"])
+        # No grades (a judgment from before 2026-12-19): parses, and has no scores.
+        old = B.parse_judgment(json.dumps({"checks": [{"id": "C1", "X": "pass", "Y": "fail"}], "winner": "X"}), ["C1"])
+        self.assertNotIn("scores", B.unblind(old, "A"))
+
+    def test_score_and_margin(self):
+        d = {"checks": [{"id": "C1", "X": "pass", "Y": "pass", "Xs": 3, "Ys": 2},
+                        {"id": "C2", "X": "pass", "Y": "fail", "Xs": 3, "Ys": 1}], "winner": "X"}
+        u = B.unblind(d, "B")
+        self.assertEqual(u["scores"], {"B": 10.0, "A": 5.0})
+        self.assertEqual(B.margins_of([u]), [-5.0])
+        st = B.margin_stats([1.0, 3.0])
+        self.assertEqual((st["margin"], st["margin_sd"], st["margin_range"], st["margin_n"]), (2.0, 1.0, [1.0, 3.0], 2))
+        self.assertEqual(B.fmt_margin(st), "+2.0 (sd 1.0, n 2)")
+        self.assertEqual(B.fmt_margin({}), "-")
+
+    def test_judge_writes_margin_to_record_log_and_board(self):
+        spec = B.load_tasks("save")
+        SamplesTest.outputs2(self, "save", spec)
+        ids_of = {t["id"]: [c["id"] for c in t["rubric"]] for t in spec["tasks"]}
+
+        def fake_call(cmd, cwd, timeout, stdin=None):
+            task = next(t for t in spec["tasks"] if t["prompt"] in stdin)
+            ids = ids_of[task["id"]]
+            x_is_a = stdin.index("output of arm A") < stdin.index("output of arm B")
+            a, b = [3] * len(ids), [2] * len(ids)   # A all 3s, B all 2s: margin +10/3 per judgment
+            return 0, graded("X" if x_is_a else "Y", ids, a if x_is_a else b, b if x_is_a else a), ""
+
+        with mock.patch.object(B, "call", fake_call), mock.patch.object(B, "ROOT", self.brain), \
+                contextlib.redirect_stdout(io.StringIO()) as buf:
+            rc = B.cmd_judge("save", self.out, "2026-12-17", seed=1, samples=2)
+        self.assertEqual(rc, 0, buf.getvalue())
+        rec = json.loads((self.out / "runs" / "2026-12-17" / "save" / spec["tasks"][0]["id"] / "judge.json").read_text("utf-8"))
+        self.assertEqual((rec["margin"], rec["margin_sd"], rec["margin_n"]), (3.33, 0.0, 2))
+        self.assertEqual(rec["scores"]["A"], [10.0, 10.0])
+        log = [json.loads(l) for l in (self.brain / B.LOG_REL).read_text("utf-8").splitlines()]
+        self.assertEqual(log[0]["margin_n"], 4)
+        self.assertEqual(log[-1]["margin"], 3.33)
+        self.assertIn("| save | 2026-12-17 | 3 | 0 | 0 | +3.3 (sd 0.0, n 12) | beats plain Claude |",
+                      (self.brain / B.BOARD_REL).read_text("utf-8"))
+
+    def test_old_six_cell_board_still_reads(self):
+        path = self.brain / B.BOARD_REL
+        path.parent.mkdir(parents=True)
+        path.write_text(B.BOARD_HEAD.replace(" Margin |", "").replace(" --- | --- |\n", " --- |\n", 1)
+                        + "| stress | 2026-12-17 | 1 | 2 | 0 | does not beat plain Claude |\n", encoding="utf-8")
+        self.assertEqual(B.board_rows(path.read_text("utf-8"))["stress"][5:], ["-", B.NOT_BEATS])
+        self.assertEqual([s[0] for s in B.failing_skills(self.brain)], ["stress"])
+        B.upsert_board(path, "save", "2026-12-19", 3, 0, 0, "+2.0 (sd 1.0, n 6)")
+        rows = B.board_rows(path.read_text("utf-8"))
+        self.assertEqual(sorted(rows), ["save", "stress"])
+        self.assertEqual(rows["save"][5], "+2.0 (sd 1.0, n 6)")
+
+    def write_arm(self, spec, task_id, name):
+        d = self.out / "runs" / "2026-12-17" / spec["skill"] / task_id / name
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "output.md").write_text(f"output of arm {name} end", encoding="utf-8")
+        (d / "meta.json").write_text(json.dumps({"error": None, "check_problems": []}), encoding="utf-8")
+
+    def test_vs_last_runs_both_arms_resumes_and_writes_the_margin(self):
+        spec = B.load_tasks("save")
+        tid = spec["tasks"][0]["id"]
+        ids = [c["id"] for c in spec["tasks"][0]["rubric"]]
+        self.write_arm(spec, tid, "Cur")   # sample 1 of Cur already run: kept
+        runs = []
+
+        def fake_run(skill, out_root, date, only_task, only_arm, sample, version, name, agents_ref, brain_ref):
+            runs.append((only_task, name, sample, brain_ref))
+            self.write_arm(spec, only_task, B.arm_dir(name, sample))
+            return 0
+
+        def fake_call(cmd, cwd, timeout, stdin=None):
+            x_is_cur = stdin.index("output of arm Cur") < stdin.index("output of arm Last")
+            cur, last = [3] * len(ids), [3] * (len(ids) - 1) + [2]
+            return 0, graded("X" if x_is_cur else "Y", ids, cur if x_is_cur else last, last if x_is_cur else cur), ""
+
+        with mock.patch.object(B, "cmd_run", fake_run), mock.patch.object(B, "call", fake_call), \
+                mock.patch.object(B, "tree_at", lambda ref: {}), mock.patch.object(B, "ROOT", self.brain), \
+                contextlib.redirect_stdout(io.StringIO()) as buf:
+            rc = B.main(["vs-last", "save", "--out", str(self.out), "--date", "2026-12-17", "--task", tid,
+                         "--samples", "2", "--seed", "1"])
+        self.assertEqual(rc, 0, buf.getvalue())
+        self.assertEqual(runs, [(tid, "Last", 1, "main"), (tid, "Cur", 2, None), (tid, "Last", 2, "main")])
+        summary = json.loads((self.out / "runs" / "2026-12-17" / "save" / "judge-Cur-Last-summary.json").read_text("utf-8"))
+        want = round(10 / (3 * len(ids)), 2)
+        self.assertEqual((summary["margin"], summary["margin_n"], summary["won"]), (want, 4, 1))
+        self.assertEqual(summary["tasks"][0]["margins"], [want] * 4)
+        self.assertFalse((self.brain / B.BOARD_REL).exists())
+
+    def test_vs_last_needs_out_and_a_real_ref(self):
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            self.assertEqual(B.main(["vs-last", "save"]), 2)
+            self.assertEqual(B.main(["vs-last", "save", "--out", str(self.out), "--ref", "no-such-ref-xyz"]), 2)
+        self.assertIn("no-such-ref-xyz", buf.getvalue())
 
 
 class SessionTasksTest(unittest.TestCase):

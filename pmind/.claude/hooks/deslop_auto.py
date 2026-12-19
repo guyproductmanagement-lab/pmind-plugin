@@ -9,7 +9,8 @@ the default is always, as in core/scripts/make_config.py DEFAULT_WRITING).
                           post, message, email, PRD, doc, deck, status ...) gets one line of context:
                           write it to a file, run /deslop on it, show the final text only. Any other
                           prompt gets one line on reply style (his voice, short), never the full pass.
-                          A prompt that names deslop, or asks for code or data, gets nothing.
+                          A prompt that names deslop, or asks for code or data, gets nothing; nor does
+                          an ask for a message to an agent (a subagent, a stream, the coordinator).
   deslop_auto.py stop     Stop. Reads this turn from the transcript. When the turn wrote a prose file
                           that leaves the chat, or the prompt was a send ask, and no de-slop script ran
                           after the first such write, it blocks the stop once with the reason. A
@@ -22,6 +23,10 @@ any folder above the file that holds AGENTS.md and core/, such as a worktree) (c
 .claude/, personal/, knowledge/ except knowledge/product/specs/, decisions/, docs/, templates/,
 local/, self/, source/, notes/, archive/) and outside any .claude/ or .git/ folder; drafts/ is in
 scope. Code, data and config files are exempt. Files under 25 words are skipped.
+
+Not outbound: text sent to another agent (SendMessage, an Agent or Task brief) and the lines the harness
+injects as user entries (task notifications, system reminders). A turn that wrote no file and handed its
+text to agents is never held.
 
 Evidence that the pass ran: a Bash call that runs deslop.py or deslop_facts.py, or the deslop skill
 or command, after the first in-scope write of the turn (for a send ask with no file: anywhere in
@@ -58,6 +63,11 @@ SCRIPT = re.compile(r"deslop(_facts)?\.py")
 LONG_ASK = re.compile(r"\b(explain|in detail|detailed|walk me through|step by step|in full|full list|list (all|every)|"
                       r"compare|pros and cons|plan|report|review|audit|summari[sz]e|elaborate|deep dive)\b", re.I)
 REPLY_MAX = 60
+# Text an agent writes to another agent (a brief, a SendMessage note) stays inside the session: never outbound.
+AGENT_TOOLS = {"SendMessage", "Agent", "Task"}
+AGENT_ASK = re.compile(r"\b(sub-?agents?|agents?|streams?|coordinator|forks?|workers?)\b", re.I)
+# Lines the harness injects as user entries (a background task's notice, a reminder): not the owner's prompt.
+INJECTED = re.compile(r"^\s*<(task-notification|system-reminder)\b")
 
 SEND_LINE = (f"{LABEL} De-slop is always (PERSONAL.md § Writing taste): this ask makes text that leaves the chat. "
              "Write it to a file (the one named, else drafts/<date>-<slug>.md), then run /deslop on it "
@@ -67,9 +77,11 @@ SEND_LINE = (f"{LABEL} De-slop is always (PERSONAL.md § Writing taste): this as
              "budget as --cap; keep every "
              "fact the reader needs, cut what they already know. "
              "Reply with the final text and at most one line after it (where it is saved, or a question only the "
-             "owner can answer); no cut report, no check results.")
+             "owner can answer); no cut report, no check results, no list of what was left out. "
+             "Pass the fact list to the budget too (--facts), so the cap never pushes a fact out.")
 REPLY_LINE = (f"{LABEL} Reply in the owner's voice: the answer in the first sentence, then at most 2 short sentences "
-              "of reason with the key facts, about 40 words and never over 60 unless asked for more. Plain sentences, no headers, "
+              "of reason with the key facts, at most 45 words (a reply runs past what it feels like, so aim low) "
+              "unless asked for more. Plain sentences, no headers, "
               "no bold, no closer.")
 
 
@@ -103,7 +115,7 @@ def mode():
 def is_send_ask(prompt):
     """An ask that makes text for someone else to read. Never one that names deslop or asks for code."""
     p = prompt or ""
-    if NAMED.search(p) or not VERB.search(p) or not NOUN.search(p):
+    if NAMED.search(p) or not VERB.search(p) or not NOUN.search(p) or AGENT_ASK.search(p):
         return False
     return not CODE.search(p) or bool(STRONG.search(p))
 
@@ -150,16 +162,34 @@ def _prompt_text(entry):
     parts = _content(entry)
     if any(b.get("type") == "tool_result" for b in parts if isinstance(b, dict)):
         return None
-    return " ".join(b.get("text", "") for b in parts if isinstance(b, dict) and b.get("type") == "text")
+    text = " ".join(b.get("text", "") for b in parts if isinstance(b, dict) and b.get("type") == "text")
+    return None if INJECTED.match(text) else text
+
+
+COMMAND = re.compile(r"<command-name>\s*(/?[^<\s]+)\s*</command-name>")
+ARGS = re.compile(r"<command-args>(.*?)</command-args>", re.S)
+
+
+def typed(text):
+    """What the owner typed. A slash command reaches the transcript wrapped in <command-message>,
+    <command-name> and <command-args> tags, and the wrapper's own words ("message") read as a send ask
+    (a /notes dictation was held for de-slop, r7-night open/item2); unwrapped it is "/name args", the
+    prompt the UserPromptSubmit event saw."""
+    m = COMMAND.search(text or "")
+    if not m:
+        return text
+    a = ARGS.search(text)
+    name = m.group(1) if m.group(1).startswith("/") else "/" + m.group(1)
+    return f"{name} {a.group(1).strip() if a else ''}".strip()
 
 
 def turn(entries):
-    """(prompt, tool calls) of the last turn: the last real user prompt and the calls after it."""
+    """(prompt, tool calls) of the last turn: the last real user prompt (as typed) and the calls after it."""
     start, prompt = 0, ""
     for i, e in enumerate(entries):
         t = _prompt_text(e)
         if t is not None:
-            start, prompt = i, t
+            start, prompt = i, typed(t)
     calls = []
     for e in entries[start + 1:]:
         if e.get("type") != "assistant" or e.get("isSidechain"):
@@ -247,11 +277,16 @@ def stop_reason(entries, root=ROOT):
             first = i if first is None else first
             if path not in files:
                 files.append(path)
-    if first is None and not is_send_ask(prompt):
+    # A slash command runs its own steps, as on the prompt event: its words are no send ask; a file it
+    # writes still needs the pass.
+    send = is_send_ask(prompt) and not prompt.lstrip().startswith("/")
+    if first is None and not send:
         return reply_reason(prompt, entries)
     after = calls[first:] if first is not None else calls
     if any(_ran(n, i) for n, i in after):
         return None
+    if first is None and any(n in AGENT_TOOLS for n, _ in calls):
+        return None  # the turn's drafted text went to agents (a brief, a SendMessage note), not out of the chat
     if files:
         what = ", ".join(files)
         return (f"{LABEL} De-slop is always (PERSONAL.md § Writing taste): {what} leaves the chat and has not had "
@@ -285,7 +320,7 @@ def main(argv):
         return 0
     if event == "prompt":
         prompt = payload.get("prompt") or ""
-        if NAMED.search(prompt) or prompt.lstrip().startswith("/"):
+        if NAMED.search(prompt) or prompt.lstrip().startswith("/") or INJECTED.match(prompt):
             return 0
         if is_send_ask(prompt):
             line = SEND_LINE

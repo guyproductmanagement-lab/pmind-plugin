@@ -8,11 +8,11 @@ On top of every skill's steps:
 
 - Failures first: before the steps, read the skill's "What went wrong before" table, then its lessons file; past failures come before the method ([Sionic AI](https://huggingface.co/blog/sionic-ai/claude-code-skills-training): the most-read skill notes are the failures)
 - A date or time the run writes (a file name, a header, a log line) comes from a clock call (`date +%F`, `date "+%F %H:%M"`), never from the model: model-made times were 25 minutes to 7 hours off ([COG 7987a80](https://github.com/huytieu/COG-second-brain/commit/7987a80))
-- The reply ends with `Calls I made:`, one line per choice the owner did not specify (a default taken, a gap filled, an ask read one way); none: `Calls I made: none`. Skip it when a step fixes the whole reply (note mode's reply, a bare list). A call that needs the owner's answer still goes as an owner call (core/rules/writing.md § Output style). From Sunderji's CLAUDE.md rule ([Home Economics](https://homeeconomics.substack.com/p/how-i-use-claude-code))
+- The reply ends with `Calls I made:`, one line per choice the owner did not specify (a default taken, a gap filled, an ask read one way); none: `Calls I made: none`. Skip it when a step fixes the whole reply (note mode's reply, a bare list). A call that needs the owner's answer still goes as an owner call (core/rules/writing.md § Output style). A reply with owner calls puts the `Calls I made:` block right before them, so the owner's calls stay the last lines and nothing follows them. From Sunderji's CLAUDE.md rule ([Home Economics](https://homeeconomics.substack.com/p/how-i-use-claude-code))
 
 ## Where a skill's files live
 
-A skill's rules folder, lessons file, checks file and run log may live outside the skill's folder. Every skill's step 1 looks them up here.
+A skill's rules folder, lessons file, checks file and run log may live outside the skill's folder. Every skill's step 1 looks them up here. A skill sent here also runs § Every run above: failures first, clock dates, and the reply's `Calls I made:` block.
 
 1. Find the skill's row in COMPANY.md § Skill rules, then in PERSONAL.md § Skill rules. A skill with kinds uses the row for the kind it runs. Rows in both files: use both.
 2. Rules folder: read every rules file in it before the steps. A line there that refines a step applies on top of the step; one that contradicts a step goes to the owner as a call (core/rules/writing.md § Output style, owner calls), never overrides it silently.

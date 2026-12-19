@@ -41,6 +41,8 @@ Input: the PRD that passed `stress`, at `knowledge/product/specs/<slug>.md` ([`_
    - An issue line the PRD does not hold is new scope: cut it, or send the PRD back to `stress`
    - Show it to the owner: one block per issue, grouped by epic, project or milestone
    - Issues found in step 3 are marked "exists"
+   - The only dates in the draft list are the milestones' kickoff target dates: no stress-pass date, no PRD date, no today's date in the body (the file name holds it)
+   - No kickoff yet: the reply offers the pre-kickoff chat post (step 1), in one line, every time
 7. **Write, only on the owner's yes** (COMPANY.md § Write gates). The container first, then each issue linked to it. No assignee on issues split from a PRD. (The `Assignee on tickets the owner asks for:` row governs a single ticket the owner asks for, per [`core/rules/ticket-writing.md`](../../core/rules/ticket-writing.md).)
    - Re-read each one live; only the re-read counts
    - After 2 failed saves, stop and tell the owner

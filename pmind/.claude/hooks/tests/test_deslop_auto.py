@@ -57,6 +57,8 @@ class PromptTest(unittest.TestCase):
         self.assertEqual(self.run_hook("prompt", {"prompt": "fix the bug in foo.py"}), [])
         self.assertEqual(self.run_hook("prompt", {"prompt": "/deslop drafts/a.md"}), [])
         self.assertEqual(self.run_hook("prompt", {"prompt": "Draft an email to Noa"}, mode="on ask"), [])
+        self.assertEqual(self.run_hook("prompt", {"prompt": "<task-notification>Write the post</task-notification>"}), [])
+        self.assertNotIn("run /deslop", "".join(self.run_hook("prompt", {"prompt": "Draft a message to the coordinator agent"})))
 
     def test_stop_hook_active_always_passes(self):
         self.assertEqual(self.run_hook("stop", {"stop_hook_active": True, "transcript_path": "nope"}), [])
@@ -104,6 +106,33 @@ class StopTest(unittest.TestCase):
     def test_send_ask_in_chat_only_blocks(self):
         self.assertIn("drafted text to send", self.reason([user("Draft an email to Noa about the beta")]))
         self.assertIsNone(self.reason([user("Draft an email to Noa"), call("Skill", skill="deslop")]))
+
+    def test_slash_command_wrapper_is_no_send_ask(self):
+        wrapped = ("<command-message>notes</command-message>\n<command-name>/notes</command-name>\n"
+                   "<command-args>taking notes. dont change the draft yet</command-args>")
+        self.assertEqual(D.typed(wrapped), "/notes taking notes. dont change the draft yet")
+        self.assertEqual(D.typed("plain words"), "plain words")
+        self.assertIsNone(self.reason([user(wrapped), call("Bash", command="cat >> notes/x.md")]))
+        # a file the command writes still needs the pass
+        self.assertIsNotNone(self.reason([user(wrapped), call("Write", file_path=str(self.draft))]))
+
+    def test_messages_to_agents_are_not_outbound(self):
+        # Live bug 2026-12-19: a lead turn whose only drafted text was SendMessage notes to subagents was held.
+        notes = [user("Send the update message to the deslop stream"),
+                 call("SendMessage", to="stream-d", message=PROSE)]
+        self.assertIsNone(self.reason(notes))
+        brief = [user("Write a status message for Ronen"), call("Agent", prompt=PROSE)]
+        self.assertIsNone(self.reason(brief))
+        self.assertFalse(D.is_send_ask("send a message to the subagent with the new brief"))
+        # A file that leaves the chat is still held, agents or not.
+        e = [user("hello"), call("SendMessage", message="x"), call("Write", file_path=str(self.draft))]
+        self.assertIsNotNone(self.reason(e))
+
+    def test_injected_notices_are_not_prompts(self):
+        note = user("<task-notification>Background command completed. Update the status message.</task-notification>")
+        e = [user("thanks, what time is it?"), note]
+        self.assertIsNone(self.reason(e))
+        self.assertIsNone(D._prompt_text(user("<system-reminder>write the post</system-reminder>")))
 
     def test_only_the_last_turn_counts(self):
         e = [user("Draft an email to Noa"), call("Write", file_path=str(self.draft)), user("thanks, what time is it?")]

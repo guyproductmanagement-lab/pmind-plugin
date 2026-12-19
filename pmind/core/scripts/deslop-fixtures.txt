@@ -177,9 +177,16 @@ Delving into the logs showed 4 failed runs.
 [BAD banlist-word]
 The pivotal fix was to enhance the retry.
 
+[BAD banlist-word]
+Rachel's team deserves credit for championing the rollout.
+
 ;; Leverage the noun is plain prioritisation talk; code spans and fences are not prose.
 [GOOD banlist-word]
 Order the backlog by leverage, then by cost.
+
+;; Champion the noun (a winner, a customer's internal sponsor) is plain; only the verb forms are flagged.
+[GOOD banlist-word]
+Rachel is our champion at Helio, she runs the rollout.
 
 [GOOD banlist-word]
 The flag is named `seamless_sync` in the config.

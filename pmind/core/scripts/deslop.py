@@ -500,7 +500,7 @@ BANLIST_WORDS = re.compile(
     r"\b(?:vibrant|seamless(?:ly)?|cutting[- ]edge|game[- ]chang(?:er|ers|ing)|transformative"
     r"|delv(?:e|es|ed|ing)|underscor(?:e|es|ed|ing)|testament|tapestr(?:y|ies)|pivotal|crucial(?:ly)?"
     r"|enhanc(?:e|es|ed|ing|ement|ements)|foster(?:s|ed|ing)?|showcas(?:e|es|ed|ing)"
-    r"|multi-?faceted|vital(?:ly)?|paramount|synerg(?:y|ies|istic)"
+    r"|multi-?faceted|vital(?:ly)?|paramount|synerg(?:y|ies|istic)|champion(?:ed|ing)"
     r"|important to (?:note|remember|mention)|worth noting|in conclusion|let['’]s dive in"
     r"|experts (?:argue|say|agree)|serves as|utm_source=chatgpt\.com|contentReference)\b"
     # Counted announcements and "here's" (the banlist names both): "Here are the three key points".

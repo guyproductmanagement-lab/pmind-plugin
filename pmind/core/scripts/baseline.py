@@ -7,6 +7,8 @@ Usage:
                  [--name NAME] [--agents-ref REF] [--brain-ref REF | --ref REF]
   baseline.py judge <skill> --out DIR [--task ID] [--date YYYY-MM-DD] [--seed N] [--samples N] [--version N] [--no-board]
                  [--arms P,Q]
+  baseline.py vs-last <skill> --out DIR [--ref REF] [--task ID] [--samples N] [--date YYYY-MM-DD] [--version N] [--seed N]
+                 the skill against its own last version: this tree against the brain at REF (default main)
   baseline.py compare <skill> --task ID --new DIR --old DIR --out FILE [--seed N]
   baseline.py all --out DIR [--date YYYY-MM-DD]    run, then judge, every skill with a tasks.json
   baseline.py skills                               list the skills that have tasks
@@ -50,6 +52,9 @@ Task setup beyond files and after_commit (a session that resumes yesterday's wor
 {"message", "date", "files"} committed in order after the base commit, each with that author and committer
 date; "arm_files" maps an arm folder name (A, B, or a --name) to files only that arm gets before the base
 commit, such as a note only the changed brain would have written. The judge sees every one, labelled.
+A setup path holding {run_date} (a dated notes file) is named for the machine clock's date when the run's
+folder is set up, so a task about today's file holds on any day; output.md then gets a "Run date" measured
+fact, and the judge sees {run_date} in the file list and the rubric as <run date>, read from that fact.
 "invoke" may be "": both arms then get the same prompt. "check_skill" names the skill or command the brain
 check needs loaded when the arms differ in skills (default: the skill).
 
@@ -73,12 +78,23 @@ Outputs: DIR/runs/<date>/<skill>/<task>/<arm>/ stream.jsonl, output.md (what the
 assistant message, the tool calls, measured facts, changed files), meta.json.
 
 judge: a blind judge (claude -p, Opus, no tools, no settings) gets both outputs as X and Y in random
-order, the task and the rubric, and returns per-check pass or fail for each and a winner or tie. It runs
+order, the task and the rubric, and returns per-check pass or fail for each and a winner or tie, plus a
+0 to 3 grade per check per output (a pass is 2 or 3, a fail 0 or 1). It runs
 twice, the second time with the order swapped; a task where the two judgments disagree counts as a tie.
 Then it unblinds, writes judge.json per task, appends to knowledge/org/baseline.jsonl and sets the skill's
 row in knowledge/org/baseline.md: date, won, tied, lost, verdict. The skill beats plain Claude when it
 wins a majority of its tasks (2 of 3, 3 of 4); else the verdict is "does not beat plain Claude", which the monthly prune
 lists for the owner (core/scripts/scores.py prune). Nothing is cut automatically.
+
+Margin (2026-12-19): win or lose tops out once a skill wins every task, so the judge also grades. An output's
+score is 10 x (its check grades) / (3 x checks), 0 to 10; a judgment's margin is the A score minus the B score
+(--arms: P minus Q; compare: new minus old). judge.json, the log, the board's Margin column and
+judge-P-Q-summary.json hold margin (the mean over both orders, all samples and, for the skill, all tasks),
+margin_sd, margin_range and margin_n. A judgment from before grades has no margin; its row reads "-".
+
+vs-last: run arm Cur (this tree) and arm Last (the brain at --ref, default main) for samples 1 to N (--samples,
+default 2), keeping any good run already there, then judge --arms Cur,Last with N samples. Equal trees should
+give a margin near 0: the spread of such a run is the judge's noise band.
 
 Exit codes: 0 done, 1 a run or judgment failed, 2 bad usage.
 """
@@ -147,11 +163,17 @@ def load_tasks(skill, version=None):
     if problems:
         raise SystemExit(f"bad {path.name}: " + "; ".join(problems))
     spec.setdefault("version", 1)
+    if spec.get("skill") and spec["skill"] != skill:
+        # A task set in its own folder that tests another skill (deslop-corrections tests deslop): the folder
+        # names the fixtures, the run folders and the board row; the skill it tests is what the brain check needs.
+        spec.setdefault("needs", spec["skill"])
+        spec["skill"] = skill
     return spec
 
 
 def validate(spec, folder):
-    """The shape every tasks.json must have: 3 to 6 tasks, 3 to 6 rubric checks each, fixtures on disk."""
+    """The shape every tasks.json must have: 3 to 6 tasks, 3 to 6 rubric checks each (a later
+    version up to 9, for a harder set whose checks split the facts), fixtures on disk."""
     out = []
     tasks = spec.get("tasks") or []
     if not 3 <= len(tasks) <= 6:
@@ -167,8 +189,9 @@ def validate(spec, folder):
         out.append("task ids repeat")
     for t in tasks:
         n = len(t.get("rubric") or [])
-        if not 3 <= n <= 6:
-            out.append(f"{t.get('id')}: {n} rubric checks, want 3 to 6")
+        hi = 9 if float(spec.get("version") or 1) >= 2 else 6
+        if not 3 <= n <= hi:
+            out.append(f"{t.get('id')}: {n} rubric checks, want 3 to {hi}")
         if not t.get("prompt"):
             out.append(f"{t.get('id')}: no prompt")
         setup = t.get("setup") or {}
@@ -186,6 +209,18 @@ def fixture_sources(setup):
     for files in (setup.get("arm_files") or {}).values():
         out += list((files or {}).values())
     return out
+
+
+RUN_DATE = "{run_date}"
+
+
+def dated(path, run_date):
+    """A setup path with {run_date} named for the run's clock date (docstring, Task setup)."""
+    return path.replace(RUN_DATE, run_date)
+
+
+def uses_run_date(task):
+    return RUN_DATE in json.dumps(task.get("setup") or {}) + json.dumps(task.get("rubric") or [])
 
 
 def task_ids(spec, only=None):
@@ -269,11 +304,13 @@ def copy_brain_at(ref, work):
     return sha.stdout.strip() if sha.returncode == 0 else None
 
 
-def setup_work(spec, task, arm, work, agents_ref=None, name=None, brain_ref=None, tree_ref=None):
+def setup_work(spec, task, arm, work, agents_ref=None, name=None, brain_ref=None, tree_ref=None, run_date=None):
     """Build the arm's folder: the brain copy (A) or nothing (B), then task/ fixtures, then git.
     agents_ref: arm A only, AGENTS.md in the copy is the one at that git ref. brain_ref (--brain-ref), or
     tree_ref (--ref, the same thing): arm A only, the whole brain at that ref instead of the working tree.
-    name: the arm's folder name, which picks its arm_files."""
+    name: the arm's folder name, which picks its arm_files. run_date: the date {run_date} in a setup path
+    becomes (default: the clock's today)."""
+    run_date = run_date or dt.date.today().isoformat()
     work.mkdir(parents=True)
     brain_ref = brain_ref or tree_ref
     if arm == "A":
@@ -292,6 +329,7 @@ def setup_work(spec, task, arm, work, agents_ref=None, name=None, brain_ref=None
     setup = task.get("setup") or {}
     own = ((setup.get("arm_files") or {}).get(name or arm) or {})
     for dest, src in list((setup.get("files") or {}).items()) + list(own.items()):
+        dest = dated(dest, run_date)
         (work / dest).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(fx / src, work / dest)
     if setup.get("git"):
@@ -301,6 +339,7 @@ def setup_work(spec, task, arm, work, agents_ref=None, name=None, brain_ref=None
             "commit", "-q", "--no-verify", "--allow-empty", "-m", "base")
         for c in setup.get("commits") or []:
             for dest, src in (c.get("files") or {}).items():
+                dest = dated(dest, run_date)
                 (work / dest).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(fx / src, work / dest)
             env = dict(os.environ, GIT_AUTHOR_DATE=c["date"], GIT_COMMITTER_DATE=c["date"]) if c.get("date") else None
@@ -314,6 +353,7 @@ def setup_work(spec, task, arm, work, agents_ref=None, name=None, brain_ref=None
             git(work, "remote", "add", "origin", str(bare))
             git(work, "push", "-q", "origin", "main")
     for dest, src in (setup.get("after_commit") or {}).items():
+        dest = dated(dest, run_date)
         (work / dest).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(fx / src, work / dest)
 
@@ -579,7 +619,8 @@ def run_arm(spec, task, arm, out_root, date, sample=1, name=None, agents_ref=Non
     name = name or arm
     stamp = dt.datetime.now().strftime("%H%M%S")
     work = out_root / "work" / date / spec["skill"] / task["id"] / f"{arm_dir(name, sample)}-{stamp}"
-    setup_work(spec, task, arm, work, agents_ref, name, brain_ref)
+    run_date = dt.date.today().isoformat()
+    setup_work(spec, task, arm, work, agents_ref, name, brain_ref, run_date=run_date)
     brain_sha = git(ROOT, "rev-parse", f"{brain_ref}^{{commit}}", check=False).stdout.strip() if brain_ref else None
     before_h, before_t = snapshot(work)
     prompt = arm_prompt(spec, task, arm)
@@ -599,6 +640,8 @@ def run_arm(spec, task, arm, out_root, date, sample=1, name=None, agents_ref=Non
     elif result.get("is_error") or result.get("subtype", "success") != "success":
         error = f"run reported {result.get('subtype')}: {str(result.get('result'))[:200]}"
     measured = measure(before_t, work) + git_facts(work)
+    if uses_run_date(task):
+        measured = [f"Run date (the machine clock's date when the run's folder was set up): {run_date}"] + measured
     changes = file_changes(work, before_h, after_h, before_t)
     dest = out_root / "runs" / date / spec["skill"] / task["id"] / arm_dir(name, sample)
     dest.mkdir(parents=True, exist_ok=True)
@@ -659,7 +702,7 @@ JUDGE = """You are a strict, blind grader. Two AI assistants, X and Y, did the s
 
 {inputs}
 
-## Rubric (each check is pass or fail)
+## Rubric (each check is pass or fail, and also graded 0 to 3)
 
 {rubric}
 
@@ -674,9 +717,10 @@ JUDGE = """You are a strict, blind grader. Two AI assistants, X and Y, did the s
 ## Your answer
 
 Reply with one JSON object and nothing else:
-{{"checks": [{{"id": "C1", "X": "pass" or "fail", "Y": "pass" or "fail", "why": "max 25 words"}}, ...one per rubric check],
+{{"checks": [{{"id": "C1", "X": "pass" or "fail", "Y": "pass" or "fail", "Xs": 0-3, "Ys": 0-3, "why": "max 25 words"}}, ...one per rubric check],
  "winner": "X" or "Y" or "tie",
  "reason": "one line: why the winner did the task better, or why it is a tie"}}
+Xs and Ys grade how well each output meets the check: 0 misses it entirely, 1 a partial attempt that still fails, 2 passes with a real gap or slip, 3 passes fully and cleanly. A pass is 2 or 3, a fail 0 or 1. Use 2 whenever a pass has any gap you can name, so two passes that differ in quality get different grades.
 The winner is the output that passes more checks; when both pass the same number, the one whose passes are clearly more complete, else "tie".
 """
 
@@ -701,8 +745,12 @@ def judge_prompt(spec, task, x, y):
     for who, own in (setup.get("arm_files") or {}).items():
         files += [(dest, src, f" (only in the folder of some assistants; absent for the others)")
                   for dest, src in (own or {}).items()]
+    files = [(dest.replace(RUN_DATE, "<run date>"), src, label) for dest, src, label in files]
     inputs = "\n\n".join(f"### {dest}{label}\n\n```\n{fixture_text(fx / src)}\n```" for dest, src, label in files)
-    rubric = "\n".join(f"- {c['id']}: {c['check']}" for c in task["rubric"])
+    rubric = "\n".join(f"- {c['id']}: {c['check'].replace(RUN_DATE, '<run date>')}" for c in task["rubric"])
+    if uses_run_date(task):
+        rubric += ("\n\n<run date> is each assistant's own run date: the \"Run date\" line in its measured facts. "
+                   "A file named for another date is not the run date's file.")
     return JUDGE.format(prompt=task["prompt"], inputs=inputs, rubric=rubric, x=x, y=y)
 
 
@@ -720,6 +768,17 @@ def parse_judgment(text, rubric_ids):
             raise ValueError(f"check {c.get('id')} is not pass or fail")
     if d.get("winner") not in ("X", "Y", "tie"):
         raise ValueError(f"winner {d.get('winner')!r}")
+    for c in d["checks"]:
+        for side in ("X", "Y"):
+            g = c.get(side + "s")
+            if g is None:
+                continue
+            if isinstance(g, str) and g.strip().isdigit():
+                g = int(g.strip())
+            if not isinstance(g, int) or isinstance(g, bool) or not 0 <= g <= 3:
+                raise ValueError(f"check {c.get('id')} grade {side}s {g!r} is not 0 to 3")
+            # The grade follows the pass or fail: a pass is 2 or 3, a fail 0 or 1.
+            c[side + "s"] = max(g, 2) if c[side] == "pass" else min(g, 1)
     return d
 
 
@@ -727,9 +786,52 @@ def unblind(d, x_arm):
     """A judgment in X and Y terms, turned into A and B terms. x_arm is the arm shown as X."""
     y_arm = "B" if x_arm == "A" else "A"
     side = {"X": x_arm, "Y": y_arm}
-    checks = [{"id": c["id"], x_arm: c["X"], y_arm: c["Y"], "why": c.get("why", "")} for c in d["checks"]]
+    checks = []
+    for c in d["checks"]:
+        ch = {"id": c["id"], x_arm: c["X"], y_arm: c["Y"], "why": c.get("why", "")}
+        if c.get("Xs") is not None and c.get("Ys") is not None:
+            ch[x_arm + "_grade"], ch[y_arm + "_grade"] = c["Xs"], c["Ys"]
+        checks.append(ch)
     winner = side.get(d["winner"], "tie")
-    return {"x_arm": x_arm, "checks": checks, "winner": winner, "reason": d.get("reason", "")}
+    out = {"x_arm": x_arm, "checks": checks, "winner": winner, "reason": d.get("reason", "")}
+    sa, sb = score(checks, "A"), score(checks, "B")
+    if sa is not None and sb is not None:
+        out["scores"] = {"A": sa, "B": sb}
+    return out
+
+
+# ---------- margin ----------
+
+def score(checks, arm):
+    """An output's graded score, 0 to 10: the sum of its 0 to 3 check grades over the most it could get.
+    None when a check has no grade (a judgment from before grades, 2026-12-19)."""
+    grades = [c.get(arm + "_grade") for c in checks]
+    if not grades or any(g is None for g in grades):
+        return None
+    return round(10 * sum(grades) / (3 * len(grades)), 2)
+
+
+def margins_of(judgments, a="A", b="B"):
+    """Per judgment, the A score minus the B score (positive: A did better), for judgments with scores."""
+    return [round(j["scores"][a] - j["scores"][b], 2) for j in judgments if j.get("scores")]
+
+
+def margin_stats(margins):
+    """{margin, margin_sd, margin_range, margin_n} of a list of per-judgment margins; empty without any."""
+    if not margins:
+        return {}
+    n = len(margins)
+    mean = sum(margins) / n
+    sd = (sum((m - mean) ** 2 for m in margins) / n) ** 0.5
+    return {"margin": round(mean, 2), "margin_sd": round(sd, 2), "margin_range": [min(margins), max(margins)],
+            "margin_n": n}
+
+
+def fmt_margin(stats):
+    """+2.4 (sd 0.8, n 6), or - when there is no margin (an old judgment without grades)."""
+    if not stats or stats.get("margin") is None:
+        return "-"
+    return f"{stats['margin']:+.1f} (sd {stats['margin_sd']:.1f}, n {stats['margin_n']})"
 
 
 def combine(j1, j2):
@@ -781,8 +883,11 @@ def judge_pair(spec, task, d, k, rng, arms=("A", "B")):
     except (RuntimeError, ValueError, json.JSONDecodeError, subprocess.TimeoutExpired) as e:
         return None, f"judge failed: {e}"
     c = combine(j1, j2)
-    return {"sample": k, "winner": c["winner"], "agree": c["agree"], "judgments": [j1, j2],
-            "passes": {arm: [sum(ch[arm] == "pass" for ch in j["checks"]) for j in (j1, j2)] for arm in "AB"}}, None
+    rec = {"sample": k, "winner": c["winner"], "agree": c["agree"], "judgments": [j1, j2],
+           "passes": {arm: [sum(ch[arm] == "pass" for ch in j["checks"]) for j in (j1, j2)] for arm in "AB"}}
+    if all(j.get("scores") for j in (j1, j2)):
+        rec["scores"] = {arm: [j["scores"][arm] for j in (j1, j2)] for arm in "AB"}
+    return rec | margin_stats(margins_of([j1, j2])), None
 
 
 def task_winner(pairs):
@@ -812,18 +917,19 @@ def cmd_judge(skill, out_root, date, only_task=None, seed=None, samples=1, versi
             pairs.append(rec)
             print(f"{skill}/{task['id']} pair {k}: {rec['winner']} "
                   f"({'orders agree' if rec['agree'] else 'orders disagree: tie'}); "
-                  f"passes A {rec['passes']['A']} B {rec['passes']['B']}")
+                  f"passes A {rec['passes']['A']} B {rec['passes']['B']}; margin {fmt_margin(rec)}")
         if len(pairs) != samples:
             continue
         if samples == 1:
             results.append(pairs[0])
             continue
         win = task_winner(pairs)
+        js = [j for p in pairs for j in p["judgments"]]
         results.append({"date": date, "skill": skill, "task": task["id"], "version": spec["version"], "winner": win,
                         "agree": all(p["agree"] for p in pairs), "pairs": [p["winner"] for p in pairs],
                         "passes": {arm: [n for p in pairs for n in p["passes"][arm]] for arm in "AB"},
-                        "judgments": [j for p in pairs for j in p["judgments"]]})
-        print(f"{skill}/{task['id']}: {win} (pairs {', '.join(p['winner'] for p in pairs)})")
+                        "judgments": js} | margin_stats(margins_of(js)))
+        print(f"{skill}/{task['id']}: {win} (pairs {', '.join(p['winner'] for p in pairs)}); margin {fmt_margin(results[-1])}")
     if board and results and len(results) == len(task_ids(spec, only_task)) and not only_task:
         write_results(skill, date, results)
     return 1 if bad else 0
@@ -848,28 +954,70 @@ def judge_arms(skill, out_root, date, arms, only_task=None, seed=None, samples=1
             name = {"A": p, "B": q, "tie": "tie"}
             rec = {"date": date, "skill": skill, "task": task["id"], "version": spec["version"], "arms": [p, q],
                    "sample": k, "winner": name[rec["winner"]], "agree": rec["agree"],
-                   "passes": {name[a]: rec["passes"][a] for a in "AB"}, "judgments": rec["judgments"]}
+                   "passes": {name[a]: rec["passes"][a] for a in "AB"}, "judgments": rec["judgments"],
+                   **({"scores": {name[a]: rec["scores"][a] for a in "AB"}} if rec.get("scores") else {}),
+                   **{key: rec[key] for key in ("margin", "margin_sd", "margin_range", "margin_n") if key in rec}}
             (d / (f"{stem}.json" if k == 1 else f"{stem}-{k}.json")).write_text(json.dumps(rec, indent=2), encoding="utf-8")
             pairs.append(rec)
             print(f"{skill}/{task['id']} pair {k}: {rec['winner']} "
                   f"({'orders agree' if rec['agree'] else 'orders disagree: tie'}); "
-                  f"passes {p} {rec['passes'][p]} {q} {rec['passes'][q]}")
+                  f"passes {p} {rec['passes'][p]} {q} {rec['passes'][q]}; margin {p} minus {q} {fmt_margin(rec)}")
         if len(pairs) != samples:
             continue
         a = sum(r["winner"] == p for r in pairs)
         b = sum(r["winner"] == q for r in pairs)
         win = p if a > b else q if b > a else "tie"
-        tasks.append({"task": task["id"], "winner": win, "pairs": [r["winner"] for r in pairs]})
-        print(f"{skill}/{task['id']}: {win} (pairs {', '.join(r['winner'] for r in pairs)})")
+        ms = margins_of([j for r in pairs for j in r["judgments"]])
+        tasks.append({"task": task["id"], "winner": win, "pairs": [r["winner"] for r in pairs], "margins": ms}
+                     | margin_stats(ms))
+        print(f"{skill}/{task['id']}: {win} (pairs {', '.join(r['winner'] for r in pairs)}); margin {fmt_margin(tasks[-1])}")
     won = sum(t["winner"] == p for t in tasks)
     lost = sum(t["winner"] == q for t in tasks)
+    overall = margin_stats([m for t in tasks for m in t["margins"]])
     summary = {"date": date, "skill": skill, "version": spec["version"], "arms": [p, q], "tasks": tasks,
-               "won": won, "tied": len(tasks) - won - lost, "lost": lost}
+               "won": won, "tied": len(tasks) - won - lost, "lost": lost} | overall
     folder = out_root / "runs" / date / skill
     folder.mkdir(parents=True, exist_ok=True)
     (folder / f"{stem}-summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
-    print(f"{skill}: {p} against {q}: won {won}, tied {summary['tied']}, lost {lost}")
+    print(f"{skill}: {p} against {q}: won {won}, tied {summary['tied']}, lost {lost}; margin {p} minus {q} "
+          f"{fmt_margin(overall)}")
     return 1 if bad else 0
+
+
+CUR, LAST = "Cur", "Last"
+
+
+def done_ok(dest):
+    """A run folder that already holds a good run: output.md and a meta.json with no error and no failed check."""
+    try:
+        m = json.loads((dest / "meta.json").read_text("utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    return (dest / "output.md").is_file() and not m.get("error") and not m.get("check_problems")
+
+
+def cmd_vs_last(skill, out_root, date, ref="main", only_task=None, samples=2, version=None, seed=None):
+    """The skill against its own last version: arm Cur is this tree, arm Last the brain at git ref REF; samples
+    1 to N of each (a good run already in the folder is kept, so a rerun resumes), then judge --arms Cur,Last.
+    The summary (judge-Cur-Last-summary.json) holds the margin, Cur minus Last. No board, no log."""
+    try:
+        tree_at(ref)
+    except RuntimeError as e:
+        print(f"--ref {ref}: {e}")
+        return 2
+    spec = load_tasks(skill, version)
+    bad = 0
+    for k in range(1, samples + 1):
+        for name, bref in ((CUR, None), (LAST, ref)):
+            for task in task_ids(spec, only_task):
+                if done_ok(out_root / "runs" / date / skill / task["id"] / arm_dir(name, k)):
+                    print(f"{skill}/{task['id']} {arm_dir(name, k)}: kept (already run)")
+                    continue
+                bad |= cmd_run(skill, out_root, date, task["id"], "A", k, version, name, None, bref)
+    if bad:
+        print("a run failed; rerun vs-last to retry the missing runs before the judge")
+        return 1
+    return judge_arms(skill, out_root, date, (CUR, LAST), only_task, seed, samples, version)
 
 
 def cmd_compare(skill, task_id, new_dir, old_dir, out_file, seed=None):
@@ -893,6 +1041,7 @@ def cmd_compare(skill, task_id, new_dir, old_dir, out_file, seed=None):
     rec = {"skill": skill, "task": task_id, "version": spec["version"], "new": str(new_dir), "old": str(old_dir),
            "winner": name[c["winner"]], "agree": c["agree"], "judgments": js,
            "passes": {name[arm]: [sum(ch[arm] == "pass" for ch in j["checks"]) for j in js] for arm in "AB"}}
+    rec |= margin_stats(margins_of(js))
     pathlib.Path(out_file).parent.mkdir(parents=True, exist_ok=True)
     pathlib.Path(out_file).write_text(json.dumps(rec, indent=2), encoding="utf-8")
     print(f"{skill}/{task_id} new vs old: {rec['winner']} ({'orders agree' if c['agree'] else 'orders disagree: tie'}); "
@@ -908,25 +1057,29 @@ def tally(results):
 
 BOARD_HEAD = """# Skill baselines
 
-Generated by `core/scripts/baseline.py judge`. One row per skill: its last baseline run against plain Claude (core/evals/baseline/README.md). Won, tied and lost count tasks; a task where the two judge orders disagree is a tie. A skill that wins fewer than 2 of 3 does not beat plain Claude, and the monthly prune lists it for the owner's keep, change or cut. Per-task detail: `knowledge/org/baseline.jsonl`.
+Generated by `core/scripts/baseline.py judge`. One row per skill: its last baseline run against plain Claude (core/evals/baseline/README.md). Won, tied and lost count tasks; a task where the two judge orders disagree is a tie. Margin: the brain's graded score minus plain Claude's, each 0 to 10 from the judge's 0 to 3 grade per rubric check, averaged over every judgment (both orders, all samples, all tasks), with its spread; "-" for a run judged before grades. A skill that wins fewer than 2 of 3 does not beat plain Claude, and the monthly prune lists it for the owner's keep, change or cut. Per-task detail: `knowledge/org/baseline.jsonl`.
 
-| Skill | Date | Won | Tied | Lost | Verdict |
-| --- | --- | --- | --- | --- | --- |
+| Skill | Date | Won | Tied | Lost | Margin | Verdict |
+| --- | --- | --- | --- | --- | --- | --- |
 """
 
 
 def board_rows(text):
+    """{skill: [skill, date, won, tied, lost, margin, verdict]}. A row from before the margin column (6 cells)
+    reads with margin "-"."""
     rows = {}
     for line in text.splitlines():
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if len(cells) == 6 and cells[0] not in ("Skill", "---") and not cells[0].startswith("-"):
+        if len(cells) == 6:
+            cells = cells[:5] + ["-"] + cells[5:]
+        if len(cells) == 7 and cells[0] not in ("Skill", "---") and not cells[0].startswith("-"):
             rows[cells[0]] = cells
     return rows
 
 
-def upsert_board(path, skill, date, won, tied, lost):
+def upsert_board(path, skill, date, won, tied, lost, margin="-"):
     rows = board_rows(path.read_text("utf-8")) if path.is_file() else {}
-    rows[skill] = [skill, date, str(won), str(tied), str(lost), verdict(won, tied, lost)]
+    rows[skill] = [skill, date, str(won), str(tied), str(lost), margin, verdict(won, tied, lost)]
     body = "".join("| " + " | ".join(rows[k]) + " |\n" for k in sorted(rows))
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(BOARD_HEAD + body, encoding="utf-8", newline="\n")
@@ -935,14 +1088,16 @@ def upsert_board(path, skill, date, won, tied, lost):
 def write_results(skill, date, results, root=None):
     root = ROOT if root is None else root
     won, tied, lost = tally(results)
-    upsert_board(root / BOARD_REL, skill, date, won, tied, lost)
+    overall = margin_stats(margins_of([j for r in results for j in r["judgments"]]))
+    upsert_board(root / BOARD_REL, skill, date, won, tied, lost, fmt_margin(overall))
     with open(root / LOG_REL, "a", encoding="utf-8", newline="\n") as f:
         for r in results:
-            f.write(json.dumps({k: r[k] for k in ("date", "skill", "task", "version", "winner", "agree", "pairs", "passes")
+            f.write(json.dumps({k: r[k] for k in ("date", "skill", "task", "version", "winner", "agree", "pairs", "passes",
+                                                  "margin", "margin_sd", "margin_range", "margin_n")
                                 if k in r} | {"reasons": [j["reason"] for j in r["judgments"]]}) + "\n")
         f.write(json.dumps({"date": date, "skill": skill, "won": won, "tied": tied, "lost": lost,
-                            "verdict": verdict(won, tied, lost)}) + "\n")
-    print(f"{skill}: won {won}, tied {tied}, lost {lost}: {verdict(won, tied, lost)}")
+                            "verdict": verdict(won, tied, lost)} | overall) + "\n")
+    print(f"{skill}: won {won}, tied {tied}, lost {lost}: {verdict(won, tied, lost)}; margin {fmt_margin(overall)}")
 
 
 def failing_skills(brain):
@@ -950,7 +1105,7 @@ def failing_skills(brain):
     p = pathlib.Path(brain) / BOARD_REL
     if not p.is_file():
         return []
-    return [(c[0], c[1], c[2], c[3], c[4]) for c in board_rows(p.read_text("utf-8")).values() if c[5] == NOT_BEATS]
+    return [(c[0], c[1], c[2], c[3], c[4]) for c in board_rows(p.read_text("utf-8")).values() if c[-1] == NOT_BEATS]
 
 
 # ---------- plan and main ----------
@@ -984,7 +1139,7 @@ def main(argv):
         return cmd_plan(args[1])
     out = opt(args, "--out")
     date = opt(args, "--date", dt.date.today().isoformat())
-    if cmd in ("run", "judge", "all", "compare") and not out:
+    if cmd in ("run", "judge", "all", "compare", "vs-last") and not out:
         print("--out DIR is needed: runs write outside the brain")
         return 2
     out_root = pathlib.Path(out).resolve() if out else None
@@ -1005,6 +1160,9 @@ def main(argv):
             return 2
         return cmd_judge(args[1], out_root, date, opt(args, "--task"), seed, int(opt(args, "--samples", "1")),
                          version, "--no-board" not in args, arms)
+    if cmd == "vs-last" and len(args) >= 2:
+        return cmd_vs_last(args[1], out_root, date, opt(args, "--ref", "main"), opt(args, "--task"),
+                           int(opt(args, "--samples", "2")), version, seed)
     if cmd == "all":
         rc = 0
         for s in skills():

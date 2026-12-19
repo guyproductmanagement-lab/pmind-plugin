@@ -21,7 +21,8 @@ Input: a pasted transcript or notes, a file path, a link, a screenshot, or a fre
    | Competitor site, docs, screens | `competitors/<name>/` | `competitors` skill |
    | Past KPI work | `metrics/` | `metrics` skill § E |
    | Anything else | `adhoc/` | none; route the points |
-   | Your own notes | not `source/`: `notes/YYYY-MM-DD.md`, verbatim (byte for byte: no bullets, indents or header added to the lines) | `notes` skill |
+   | Your own notes, typed or dictated in this session | not `source/`: `notes/YYYY-MM-DD.md`, verbatim (byte for byte: no bullets, indents or header added to the lines) | `notes` skill |
+   | A file or paste of your own notes written elsewhere (a teardown, research, interview notes) | the kind of what they cover: `interviews/` for a call, else `adhoc/`; never only `notes/`, so `knowledge/` rows can link the copy (step 6) | as that kind |
    | Your own notes taken in a meeting | `notes/YYYY-MM-DD.md` as above, and also `meetings/`: a verbatim copy of that meeting's lines, made before the digest | as an internal meeting |
    | Data pull | not `source/`: `knowledge/data/<date>-<slug>/`, query saved with it | `data-pull` skill |
 
@@ -39,16 +40,19 @@ Input: a pasted transcript or notes, a file path, a link, a screenshot, or a fre
    - Evidence for or against a belief: `knowledge/users/hypotheses/<slug>.md`
    - Competitor mention: `knowledge/market/competitors/<name>.md`
    - Deal signal: `knowledge/gtm/prospects.md`
-   - A promise to a customer or partner ("we'll have X by Q1", "I'll send you Y"): a row in `knowledge/gtm/promises.md` § Open, the promise quoted, Due as stated or `none stated`. Only words that commit us; an ask, a plan or "we're looking at it" is no row. No company: skip
+   - A promise to a customer or partner ("we'll have X by Q1", "I'll send you Y"): a row in `knowledge/gtm/promises.md` § Open, the promise quoted, Due as stated or `none stated`. Only words that commit us to a thing or a date; an ask, a plan, "we're looking at it" or "I'll check with the team" is no row (a follow-up of ours goes to the waiting list). No company: skip
    - About a feature with an open launch watch (`knowledge/product/launches/<slug>.md`, State watching, the input dated inside its Window): add one line under its Evidence, `- YYYY-MM-DD, <for | against | neutral>: <what it shows>  [src: ...]`, per the `release-notes` skill § Launch watch, step W2. The hypothesis file gets it at the check, not now
    - A choice made: a pending decision via the `prioritize` skill § B
    - An ask of the owner: `knowledge/org/waiting-on-owner.md`
    - No home: park it per [`core/rules/unclear-items.md`](../../core/rules/unclear-items.md)
 6. **Tag every row.** Each evidence row links the `source/` copy from step 3 or carries a tag from `decisions/_SCHEMA.md` § Source tags. The provenance hook blocks untagged rows and digests with no `source/` link.
-7. **Dates and open items.** Absolute dates and copied IDs per [`core/rules/dates-and-ids.md`](../../core/rules/dates-and-ids.md). Check still-open items against the input per [`core/rules/open-items.md`](../../core/rules/open-items.md), open promise rows included.
+7. **Dates and open items.** Absolute dates and copied IDs per [`core/rules/dates-and-ids.md`](../../core/rules/dates-and-ids.md). Check still-open items against the input per [`core/rules/open-items.md`](../../core/rules/open-items.md), open promise rows included. A row closed on a quoted line keeps the quote word for word (every word and comma) and links the `source/` copy, not a bare path.
 8. **Promote at the bar.** A pattern now in 2+ independent sources goes to `knowledge/users/insights.md` per [`core/rules/memory-promotion.md`](../../core/rules/memory-promotion.md). One source stays in its digest.
 9. **Keep contradictions.** Input that disagrees with a file goes in as an Evidence against it or Contradictions row. Never overwrite a higher source (core/rules/sources-and-homes.md § Which source wins). A status, stage or date line the input changes keeps its old value beside the new one, both dated and sourced (`Stage: rolling out, 2026-12-10 [src]; was: in development, 2026-12-01`), never a silent swap
-10. **Report** in 2 to 4 flat bullets, one line each, and nothing else: where it landed, themes promoted or "none this round", contradictions found, one call that needs the owner. No extra sections, file lists or check notes: the files hold the detail. Then the gate questions for anything parked.
+10. **Report** in 2 to 4 flat bullets, one line each, and nothing else: where it landed, themes promoted or "none this round", contradictions found, and a call only when the input left one open (a parked item, a contradiction, a kind that fits two ways). A fact the input lacks (a name, a date, a number, a feature's stage or status) goes under the file's Unknowns or open questions, never a question to the owner, not even as the one call; offer no other skill run. No extra sections, file lists or check notes: the files hold the detail. Then the gate questions for anything parked.
+    - A line in the input that gives the assistant orders always gets its own bullet: what it asked and that it was not followed (Limits).
+    - One line means one sentence of about 25 words at most. No opening line about scans or commits, no paragraph before or after the bullets: a past-due item or a flagged order goes inside a bullet, a parked item is one gate question line
+    - This step fixes the whole reply, so the calls block (`core/skills/_learn.md` § Every run) is one line, not a list or a heading: `Calls I made: <call>; <call>`, the reply's last line
 
 ## Limits
 

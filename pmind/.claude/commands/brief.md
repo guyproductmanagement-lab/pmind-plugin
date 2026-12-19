@@ -26,12 +26,13 @@ Runs three ways:
 4. **Read the brain's own due items.** Every date absolute per [`core/rules/dates-and-ids.md`](../../core/rules/dates-and-ids.md).
    - Promises due and launch checks due, as [`whats-open`](../../core/skills/whats-open/SKILL.md) § Promises and launch checks due defines them. Skip under no company
    - [`knowledge/org/waiting-on-owner.md`](../../knowledge/org/waiting-on-owner.md) § Open: items added since the window start, then the 3 oldest
-   - `notes/` for today and yesterday: lines the owner marked as a to-do for today (`TODO`, `to-do`); other note lines are not listed
+   - `notes/` for today and yesterday: lines the owner marked as a to-do for today (`TODO`, `to-do`); other note lines are not listed. Today is `date +%F`: a notes file of any other date is not read for this, however recent
+   - Check each item at its source before listing it (open its Source file and any newer one on the same row or ask): a newer source that moves a due date wins (core/rules/sources-and-homes.md § Which source wins), so list the new date with the stored one named as out of date, an owner call; a quoted line that already closes it makes it "likely done", proposed for close with the quote. The brief only reports these: the promises file and the waiting list stay as they are
 5. **1:1s tomorrow.** A 1:1 is a calendar event tomorrow with the owner and one other person, or a title with `1:1`, `1on1` or `one on one`. With no calendar connected, there are none to list.
    - Each one gets a line under § Due today: "1:1 with <name> tomorrow <time>", with the event link
    - PERSONAL.md § Cadence settings says `1:1 prep: day before`: run [`/prep`](./prep.md) `1:1 <name>` for each, in its draft mode, and link its draft on that line. Prep already drafted for that meeting: link it, do not redo it
    - `1:1 prep: off`, or no such row: list them only
-6. **Draft** `drafts/YYYY-MM-DD-brief.md`, dated today, in this shape. One line per item, each ending with its link (the event, message, ticket, transcript or brain file); a waiting-list item links its own Source, not the waiting list, in the draft and in the chat. At most 7 lines per section, then `+N more in <where>`. An empty section says `Nothing.`
+6. **Draft** `drafts/YYYY-MM-DD-brief.md`, dated today, in this shape. One line per item, each ending with its link (the event, message, ticket, transcript or brain file); a waiting-list item links its own Source, not the waiting list, and a promise links its row's Source file, not the promises file, in the draft and in the chat. At most 7 lines per section, then `+N more in <where>`. An empty section says `Nothing.`
 
    ```markdown
    # Brief, YYYY-MM-DD
@@ -53,7 +54,7 @@ Runs three ways:
 
    - Facts only, from the source; quote an ask in its own words. Never infer a motive, a number or a deadline
    - Em dashes per PERSONAL.md § Writing taste; plain words; each line one item
-7. **Hand it over.** Show the same text in the chat. Then set the `Daily brief` row's last run in `knowledge/org/recurring-reads.md` to now (`YYYY-MM-DD HH:MM`).
+7. **Hand it over.** Show the same text in the chat; the reply adds only the answer to any question asked with the brief, the `Calls I made:` line and the owner's calls, never notes on scans, de-slop passes, reviews, commits or remotes. Then set the `Daily brief` row's last run in `knowledge/org/recurring-reads.md` to now (`YYYY-MM-DD HH:MM`).
 8. **Commit**, only when this ran by hand or from `/load`: `git commit -m "brief YYYY-MM-DD" -- drafts/YYYY-MM-DD-brief.md knowledge/org/recurring-reads.md knowledge/org/waiting-on-owner.md <prep drafts>`. Never `-a`. A scheduled run never commits; the next `/load` or `/save` does.
 
 ## Chat sweep
